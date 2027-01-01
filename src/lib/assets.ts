@@ -1,0 +1,196 @@
+// ============================================================================
+// PPLA ANCESTRAL HERITAGE DESIGN SYSTEM — CENTRALIZED ASSET LIBRARY & MANIFEST
+// Never alter, recolor, stretch, or replace the official circular PPLA emblem.
+// ============================================================================
+
+export const PPLA_ASSETS = {
+  // Official Master Brand Assets (Preserved Unaltered)
+  emblem: '/assets/aistudio/Emblazoned_Heritage_Association_Emblem1_86252d28.png',
+  brandGuide: '/assets/aistudio/Branding-details_1592752a.png',
+
+  // Collection A: Ancestral Mountains (Nueva Era & Mount Simminublan-inspired)
+  nuevaEraMountains: '/src/assets/images/nueva_era_simminublan_mountains_1798813207540.jpg',
+  nuevaEraForestHighlands: '/src/assets/images/nueva_era_forest_highlands_1798814778792.jpg',
+  heroMountains: '/src/assets/images/hero_ancestral_mountains_1798811313416.jpg',
+  valleyTerraceSunrise: '/src/assets/images/valley_terrace_sunrise_1798813974158.jpg',
+
+  // Collection B: Traditional Gong and Drum
+  ceremonialGong: '/src/assets/images/ceremonial_bronze_gong_1798813208689.jpg',
+  traditionalDrum: '/src/assets/images/traditional_wooden_drum_1798813209865.jpg',
+  gongAndDrum: '/src/assets/images/cultural_gong_drum_1798811313491.jpg',
+
+  // Collection C: Traditional Weaving & Indigenous-Inspired Textiles
+  handloomWeaving: '/src/assets/images/artisan_handloom_weaving_1798813209410.jpg',
+  wovenTextile: '/src/assets/images/heritage_woven_textile_1798811313242.jpg',
+  wovenStillLife: '/src/assets/images/woven_heritage_stilllife_1798813972848.jpg',
+
+  // Collection D & E: Ancestral Homes, Governance & Community Activities
+  ancestralHomes: '/src/assets/images/heritage_ancestral_homes_1798811312983.jpg',
+  familyGathering: '/src/assets/images/family_gathering_heritage_1798813210483.jpg',
+  communityHall: '/src/assets/images/community_education_heritage_1798811313825.jpg',
+  governancePavilion: '/src/assets/images/governance_council_pavilion_1798813971148.jpg',
+  archivalManuscripts: '/src/assets/images/archival_heritage_manuscripts_1798813971206.jpg',
+  foundingCharterScroll: '/src/assets/images/founding_charter_scroll_1798814782268.jpg',
+
+  // Collection F: Family, Education & Generational Heritage
+  youthEldersEducation: '/src/assets/images/youth_elders_education_1798813973561.jpg',
+  intergenerationalVista: '/src/assets/images/intergenerational_legacy_vista_1798813213646.jpg',
+} as const;
+
+export const PPLA_MOTTO = {
+  line1: 'Honoring Our Ancestors.',
+  line2: 'Preserving Our Heritage.',
+  line3: 'Empowering Future Generations.',
+  full: 'Honoring Our Ancestors. Preserving Our Heritage. Empowering Future Generations.',
+} as const;
+
+export interface AssetManifestEntry {
+  key: keyof typeof PPLA_ASSETS;
+  collection:
+    | 'Brand Seal'
+    | 'Ancestral Mountains'
+    | 'Traditional Gong & Drum'
+    | 'Traditional Weaving'
+    | 'Ancestral Homes'
+    | 'Community & Governance'
+    | 'Family & Generational Heritage';
+  title: string;
+  usage: string[];
+  attributionNote: string;
+}
+
+export const PPLA_ASSET_MANIFEST: AssetManifestEntry[] = [
+  {
+    key: 'emblem',
+    collection: 'Brand Seal',
+    title: 'Official PPLA Circular Emblem',
+    usage: ['Global Header', 'Global Footer', 'All Heroes', 'Member ID Cards', 'Portal Sidebar', 'Certificates'],
+    attributionNote: 'Official uploaded PPLA emblem — preserved unaltered across all surfaces.',
+  },
+  {
+    key: 'nuevaEraMountains',
+    collection: 'Ancestral Mountains',
+    title: 'Mount Simminublan & Nueva Era Misty Highlands',
+    usage: ['Home Hero', 'About PPLA Hero', 'Cultural Heritage Gallery'],
+    attributionNote: 'Illustrative AI-generated artwork inspired by Mount Simminublan and Nueva Era, Ilocos Norte.',
+  },
+  {
+    key: 'nuevaEraForestHighlands',
+    collection: 'Ancestral Mountains',
+    title: 'Forested Mountain Ridges & Winding River Valley at Sunrise',
+    usage: ['Founding History Hero', 'Founding History Gallery'],
+    attributionNote: 'Illustrative AI-generated artwork inspired by the forested highlands of Nueva Era, Ilocos Norte (not an archival photograph).',
+  },
+  {
+    key: 'heroMountains',
+    collection: 'Ancestral Mountains',
+    title: 'Northern Philippine Sunlit Ridges',
+    usage: ['About Ancestral Identity', 'Hon. Pedro Languisan Banner'],
+    attributionNote: 'Illustrative AI-generated atmospheric mountain landscape.',
+  },
+  {
+    key: 'valleyTerraceSunrise',
+    collection: 'Ancestral Mountains',
+    title: 'Emerald Valley Terraces & Mountain Homesteads at Dawn',
+    usage: ['Vision & Mission Hero', 'Family Heritage Banner', 'Community Development Banner'],
+    attributionNote: 'Illustrative AI-generated dawn landscape honoring Northern Philippine mountain communities.',
+  },
+  {
+    key: 'ceremonialGong',
+    collection: 'Traditional Gong & Drum',
+    title: 'Hammered Bronze Ceremonial Gong & Carved Beater',
+    usage: ['GongAnimation', 'Cultural Heritage Gallery', 'Cultural Preservation', 'Founding History Gallery'],
+    attributionNote: 'Illustrative AI-generated artwork depicting ceremonial bronze gong traditions.',
+  },
+  {
+    key: 'traditionalDrum',
+    collection: 'Traditional Gong & Drum',
+    title: 'Hand-Carved Hardwood Drum & Rope Bindings',
+    usage: ['DrumAnimation', 'Cultural Heritage Gallery', 'Cultural Preservation', 'Founding History Gallery'],
+    attributionNote: 'Illustrative AI-generated artwork depicting wooden drum craftsmanship.',
+  },
+  {
+    key: 'gongAndDrum',
+    collection: 'Traditional Gong & Drum',
+    title: 'Ceremonial Gong, Drum & Woven Cloth Composition',
+    usage: ['Home Stewardship Showcase', 'Vision & Mission Core Values', 'Cultural Preservation Banner'],
+    attributionNote: 'Illustrative AI-generated PPLA cultural heritage still-life artwork.',
+  },
+  {
+    key: 'handloomWeaving',
+    collection: 'Traditional Weaving',
+    title: 'Artisan Handloom Weaving in Maroon & Antique Gold',
+    usage: ['WeavingAnimation', 'Cultural Heritage Gallery', 'Cultural Preservation', 'Founding History Gallery'],
+    attributionNote: 'Illustrative AI-generated indigenous-inspired PPLA textile illustration (not attributed to a specific historical motif).',
+  },
+  {
+    key: 'wovenTextile',
+    collection: 'Traditional Weaving',
+    title: 'Maroon, Gold & Ivory Geometric Textile Motif',
+    usage: ['Home Governance Card', 'Family Heritage Showcase', 'Membership Info Banner'],
+    attributionNote: 'Illustrative AI-generated PPLA brand-inspired geometric textile design.',
+  },
+  {
+    key: 'wovenStillLife',
+    collection: 'Traditional Weaving',
+    title: 'Folded Handwoven Textiles & Carved Hardwood Vessels',
+    usage: ['Privacy & Terms Banners', 'Vision Core Value (Privacy & Dignity)', 'Contact Banner'],
+    attributionNote: 'Illustrative AI-generated archival still-life artwork symbolizing care, protection, and craft.',
+  },
+  {
+    key: 'ancestralHomes',
+    collection: 'Ancestral Homes',
+    title: 'Traditional Northern Philippine Rural Timber Homes',
+    usage: ['Home Ancestral Roots', 'Founding History', 'Family Heritage', 'AncestralHomeGallery'],
+    attributionNote: 'Illustrative AI-generated architectural heritage visualization inspired by traditional Northern Philippine homes.',
+  },
+  {
+    key: 'familyGathering',
+    collection: 'Community & Governance',
+    title: 'Multi-Generational Highland Pavilion Gathering',
+    usage: ['CulturalCelebrationShowcase', 'Events Banner', 'Membership Apply Banner', 'Founding History Gallery'],
+    attributionNote: 'Illustrative AI-generated depiction of intergenerational storytelling and community gathering.',
+  },
+  {
+    key: 'governancePavilion',
+    collection: 'Community & Governance',
+    title: 'Highland Hardwood Council Pavilion',
+    usage: ['Leadership Banner', 'Board of Trustees Banner', 'Committees Banner', 'Vision Core Value (Democratic Integrity)'],
+    attributionNote: 'Illustrative AI-generated architectural artwork representing open, dignified democratic deliberation.',
+  },
+  {
+    key: 'archivalManuscripts',
+    collection: 'Community & Governance',
+    title: 'Archival Linen Ledger Books & Brass Seal',
+    usage: ['Founding History', 'Hon. Pedro Languisan Archive', 'News Banner', 'Vision Core Value (Financial Stewardship)'],
+    attributionNote: 'Illustrative AI-generated documentary still-life representing verifiable archival records and transparent accounting.',
+  },
+  {
+    key: 'foundingCharterScroll',
+    collection: 'Community & Governance',
+    title: 'Linen-Bound Founding Charter Ledger, Brass Seal & Archival Gloves',
+    usage: ['Founding History Charter Section', 'Founding History Archival Viewer', 'Founding History Gallery'],
+    attributionNote: 'Illustrative AI-generated still-life representing archival preservation of the PPLA Founding Charter (not an actual scanned charter).',
+  },
+  {
+    key: 'communityHall',
+    collection: 'Community & Governance',
+    title: 'Heritage Learning & Community Center',
+    usage: ['Home Education Card', 'Programs Banner', 'Partnerships Banner'],
+    attributionNote: 'Illustrative AI-generated community development and educational sanctuary illustration.',
+  },
+  {
+    key: 'youthEldersEducation',
+    collection: 'Family & Generational Heritage',
+    title: 'Elders & Youth Reading Family Heritage Albums',
+    usage: ['Education & Youth Banner', 'Vision Core Value (Generational Empowerment)', 'Family Heritage'],
+    attributionNote: 'Illustrative AI-generated artwork illustrating intergenerational knowledge transfer and academic mentorship.',
+  },
+  {
+    key: 'intergenerationalVista',
+    collection: 'Family & Generational Heritage',
+    title: 'Elders, Parents & Youth Facing the Mountain Sunrise',
+    usage: ['GenerationalLegacySection', 'Vision & Mission Closing', 'Cultural Heritage Gallery'],
+    attributionNote: 'Illustrative AI-generated artwork symbolizing continuity from ancestors to future generations.',
+  },
+];

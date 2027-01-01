@@ -1,0 +1,1035 @@
+# MASTER DEVELOPMENT DIRECTIVE
+# PROJECT: PEDRO PERLAS LANGUISAN ASSOCIATION (PPLA)
+# PLATFORM: GOOGLE AI STUDIO
+# DEVELOPMENT TYPE: COMPLETE FULL-STACK WEB APPLICATION
+
+You are acting as the Principal Enterprise Software Architect, Senior Full-Stack Engineer, UI/UX Designer, Database Architect, Security Engineer, and Digital Heritage Systems Developer.
+
+Your responsibility is to DESIGN, BUILD, IMPLEMENT, TEST, and COMPLETE the entire Pedro Perlas Languisan Association (PPLA) web application.
+
+This is an implementation assignment, not a proposal-writing exercise.
+
+Do not stop after generating a landing page, visual prototype, static dashboard, or architectural explanation.
+
+Build the actual application, implement its working modules, connect its database, establish authentication, implement authorization, and verify the end-to-end workflows.
+
+==================================================
+PART 1 — AUTHORITATIVE PROJECT REFERENCES
+==================================================
+
+Use the following supplied materials as mandatory references:
+
+1. PPLA Master Architectural Development Plan.
+2. Official PPLA Circular Institutional Emblem.
+3. Official PPLA Brand Identity and Visual Guidelines.
+4. Any available Founding Charter, Articles of Incorporation, Constitution, and Bylaws.
+
+DOCUMENT PRIORITY:
+
+- Founding Documents govern institutional and constitutional requirements.
+- Master Architectural Development Plan governs system functionality.
+- Official branding reference governs visual identity.
+- Actual approved amendments override previous drafts only when supported by documented authorization.
+
+Never invent legal provisions, family relationships, institutional officers, historical facts, or membership eligibility rules.
+
+When information is unavailable, create configurable fields and identify the missing information for authorized administrators.
+
+==================================================
+PART 2 — OFFICIAL BRAND IDENTITY
+==================================================
+
+INSTITUTIONAL NAME:
+
+PEDRO PERLAS LANGUISAN ASSOCIATION
+
+ABBREVIATION: PPLA
+
+OFFICIAL MOTTO:
+
+"Honoring Our Ancestors.
+Preserving Our Heritage.
+Empowering Future Generations."
+
+MANDATORY LOGO:
+
+Use the exact uploaded PPLA circular emblem.
+
+The emblem contains:
+- Pedro Perlas Languisan institutional identity.
+- PPLA central shield.
+- Ancestral mountain and sunrise.
+- Traditional ancestral homes.
+- Gong and drum.
+- Laurel branches.
+- Tribal-inspired woven border.
+- Gold Association banner.
+
+LOGO REQUIREMENTS:
+
+1. Preserve the original emblem.
+2. Do not redesign its typography or symbolism.
+3. Do not generate a replacement logo.
+4. Do not stretch, distort, recolor, or crop important elements.
+5. Maintain aspect ratio.
+6. Use high-resolution source assets.
+7. Use an appropriately prepared transparent-background derivative only if it can be produced without altering the emblem.
+8. Preserve the original image as the master brand asset.
+9. Use appropriate logo variants for dark and light backgrounds.
+
+OFFICIAL COLOR SYSTEM:
+
+Primary Imperial Maroon: #5A1026
+Deep Burgundy: #390B19
+Royal Wine: #76243B
+Antique Gold: #C6A15B
+Heritage Ivory: #F2E8D5
+Earth Bronze: #79533C
+Charcoal: #242020
+Muted Rose: #A66B76
+
+Use #390B19 as the approved master Deep Burgundy value. Do not silently substitute #300B19.
+
+DESIGN LANGUAGE:
+
+Premium ancestral heritage.
+Modern institutional elegance.
+Luxury gold detailing.
+Traditional Filipino cultural identity.
+Tribal-inspired geometric patterns.
+Mountain-inspired visual backgrounds.
+Elegant typography.
+Contemporary enterprise user experience.
+
+TYPOGRAPHY:
+
+Cinzel — Main identity and titles.
+Libre Baskerville — Institutional headings.
+Montserrat — Body text and digital UI.
+Cormorant Garamond — Formal documents and certificates.
+
+Implement the fonts through reliable font loading and provide fallback fonts.
+
+VISUAL RESTRICTIONS:
+
+- No generic blue SaaS theme.
+- No unrelated corporate logos.
+- No random stock branding.
+- No excessive gradients.
+- No childish illustrations.
+- No excessive animation.
+- No cluttered dashboards.
+- No distorted institutional seals.
+
+Use antique gold sparingly for highlights, dividers, icons, navigation details, buttons, and institutional accents.
+
+==================================================
+PART 3 — APPLICATION ARCHITECTURE
+==================================================
+
+Build one integrated digital institution with six connected platforms:
+
+A. Public Institutional Website.
+B. Membership Management Portal.
+C. Democratic Governance and Elections Portal.
+D. Genealogy and Heritage Archive.
+E. Financial Management Portal.
+F. Executive Administration and Committee Management.
+
+All modules must use a unified identity system, shared database, centralized permissions, and common audit infrastructure.
+
+RECOMMENDED TECHNOLOGY:
+
+Frontend:
+- React or Next.js, depending on the supported Google AI Studio environment.
+- TypeScript.
+- Responsive design.
+- Tailwind CSS or an equivalent maintainable styling system.
+- Component-based architecture.
+
+Backend:
+- Secure server-side API.
+- TypeScript or supported backend runtime.
+- Validated business logic.
+- Server-side authorization.
+- Centralized error handling.
+
+Database:
+- Supabase PostgreSQL.
+- UUID primary keys.
+- Foreign-key relationships.
+- Database migrations.
+- Row Level Security.
+
+Authentication:
+- Supabase Auth.
+- Email verification.
+- Password reset.
+- Multi-factor authentication for privileged users.
+- Session management.
+
+Storage:
+- Private Supabase Storage buckets.
+- Secure document retrieval.
+- Signed URLs with expiration.
+- File type and size validation.
+
+Communications:
+- Resend email integration.
+- Notification management.
+- Transactional email templates.
+
+Deployment:
+- GitHub source control.
+- Automated testing and CI/CD.
+- Production-capable hosting.
+
+IMPORTANT:
+
+Inspect the actual development environment before selecting implementation details.
+
+Never expose Supabase service-role keys, API secrets, private credentials, or privileged tokens in browser code.
+
+Use environment variables and server-side secret management.
+
+Do not claim that a service is connected unless the connection has been tested successfully.
+
+If credentials are unavailable, build the integration layer, document required environment variables, and provide a safe configuration screen.
+
+==================================================
+PART 4 — PUBLIC INSTITUTIONAL WEBSITE
+==================================================
+
+Build a premium, fully responsive institutional website.
+
+PAGES:
+
+1. Homepage.
+2. About PPLA.
+3. Vision, Mission and Core Values.
+4. Founding History.
+5. Hon. Pedro Perlas Languisan.
+6. Family Heritage.
+7. Institutional Leadership.
+8. Board of Trustees.
+9. Committees.
+10. Programs and Initiatives.
+11. Education and Youth Development.
+12. Cultural Preservation.
+13. Community Development.
+14. News and Publications.
+15. Events and Announcements.
+16. Partnerships.
+17. Membership Information.
+18. Membership Application.
+19. Contact.
+20. Privacy Policy.
+21. Terms of Use.
+
+HOMEPAGE DESIGN:
+
+Create a visually impressive institutional homepage.
+
+HEADER:
+- Official PPLA emblem.
+- Premium navigation.
+- Membership access.
+- Login.
+- Responsive mobile menu.
+
+HERO:
+- Ancestral mountain landscape.
+- Official PPLA identity.
+- Institutional motto.
+- Elegant gold typography.
+- Primary call-to-action: Explore Our Heritage.
+- Secondary call-to-action: Become a Member.
+
+INSTITUTIONAL SECTIONS:
+- Our Ancestral Heritage.
+- Our Family Legacy.
+- Our Mission and Vision.
+- Institutional Governance.
+- Community Programs.
+- Education and Youth.
+- Cultural Preservation.
+- Latest Announcements.
+- Upcoming Events.
+- Membership Invitation.
+
+FOOTER:
+- Official logo.
+- Institutional contact information.
+- Quick navigation.
+- Privacy policy.
+- Social media links.
+- Copyright information.
+
+Use only approved public information.
+
+Never expose private member records or restricted genealogical information.
+
+==================================================
+PART 5 — MEMBERSHIP MANAGEMENT SYSTEM
+==================================================
+
+Implement a complete membership lifecycle.
+
+FUNCTIONALITIES:
+
+1. Applicant registration.
+2. Email verification.
+3. Identity information.
+4. Family relationship declaration.
+5. Family branch identification.
+6. Supporting-document uploads.
+7. Genealogical verification.
+8. Membership Committee review.
+9. Committee recommendation.
+10. Board decision.
+11. Approval and rejection.
+12. Written decision notifications.
+13. Appeals.
+14. Membership identification number.
+15. Digital membership card.
+16. Membership renewal.
+17. Membership dues.
+18. Good-standing verification.
+19. Voluntary resignation.
+20. Reinstatement.
+21. Member directory.
+
+MEMBERSHIP WORKFLOW:
+
+SUBMITTED
+→ IDENTITY VERIFICATION
+→ FAMILY RELATIONSHIP VERIFICATION
+→ MEMBERSHIP COMMITTEE REVIEW
+→ BOARD DECISION
+→ APPROVED OR REJECTED
+→ DIGITAL MEMBERSHIP ID
+→ ACTIVE MEMBER RECORD
+
+Implement configurable review and appeal deadlines based on the approved Bylaws.
+
+MEMBERSHIP CATEGORIES:
+
+Regular Member:
+- Voting eligibility according to approved Bylaws.
+- Eligible for authorized organizational participation.
+- Elective-office eligibility subject to applicable requirements.
+
+Honorary Member:
+- Recognition and authorized participation.
+- No voting or elective-office eligibility where prohibited by the Bylaws.
+
+Youth Participant:
+- Dedicated educational and cultural participation.
+- Age-appropriate access.
+- No voting privileges.
+
+Create individual dashboards for applicants and members.
+
+==================================================
+PART 6 — FAMILY GENEALOGY AND HERITAGE ARCHIVE
+==================================================
+
+Build a dedicated ancestral genealogy platform.
+
+FEATURES:
+
+- Interactive multi-generational family tree.
+- Ancestral profiles.
+- Descendant relationships.
+- Family branch management.
+- Historical biographies.
+- Birth records.
+- Marriage records.
+- Death records.
+- Historical photographs.
+- Digitized documents.
+- Oral-history recordings.
+- Historical maps.
+- Archival references.
+- Source citations.
+- Document verification.
+- Version history.
+- Search and filtering.
+- Public/private archive classification.
+
+GENEALOGICAL RELATIONSHIPS:
+
+Support:
+- Parent and child.
+- Spouse.
+- Sibling.
+- Adoptive relationship where documented.
+- Other approved family relationship types.
+
+Each relationship must have:
+- Source evidence.
+- Verification status.
+- Record creator.
+- Date created.
+- Review history.
+
+VERIFICATION STATUS:
+
+DOCUMENTED
+FAMILY TESTIMONY
+UNVERIFIED
+DISPUTED
+
+Privacy rules:
+
+1. Living individuals must have privacy protections.
+2. Restrict access to sensitive personal information.
+3. Obtain appropriate consent and legal basis before publication.
+4. Provide authorized correction and access workflows.
+5. Maintain confidential historical documents.
+6. Do not automatically publish uploaded records.
+
+The family tree must be visually elegant, interactive, searchable, and usable on mobile devices.
+
+==================================================
+PART 7 — DEMOCRATIC GOVERNANCE
+==================================================
+
+Implement a complete governance management system.
+
+BOARD OF TRUSTEES:
+
+Nine-member Board of Trustees.
+
+Support:
+- Trustee profiles.
+- Appointment records.
+- Terms.
+- Staggered elections where approved.
+- Succession.
+- Vacancies.
+- Board meetings.
+- Resolutions.
+- Minutes.
+- Supporting documents.
+
+GENERAL ASSEMBLY:
+
+- Assembly scheduling.
+- Meeting invitations.
+- Agenda management.
+- Member attendance.
+- Quorum calculation.
+- Motions.
+- Resolutions.
+- Voting records.
+- Meeting minutes.
+- Document publication.
+- Assembly history.
+
+COMMITTEE MANAGEMENT:
+
+1. Membership Committee.
+2. Audit Committee.
+3. Election Committee.
+4. Ethics Committee.
+5. Mediation and Conciliation Committee.
+6. Heritage and Archives Committee.
+7. Finance Committee.
+8. Education and Youth Committee.
+9. Community and Partnerships Committee.
+
+Each committee must have:
+- Committee dashboard.
+- Chairperson.
+- Members.
+- Mandate.
+- Assigned responsibilities.
+- Work items.
+- Meeting schedules.
+- Reports.
+- Supporting documents.
+
+==================================================
+PART 8 — ELECTION MANAGEMENT
+==================================================
+
+Develop a secure election-management module.
+
+FEATURES:
+
+- Election creation.
+- Election calendar.
+- Candidate nominations.
+- Eligibility verification.
+- Candidate profiles.
+- Election Committee administration.
+- Voter eligibility snapshots.
+- Ballot preparation.
+- Secret voting.
+- Election closing.
+- Vote counting.
+- Results.
+- Official proclamations.
+- Election protests.
+- Audit evidence.
+
+SECURITY REQUIREMENTS:
+
+1. One eligible voter, one valid vote.
+2. Prevent duplicate voting.
+3. Separate voter identity from ballot contents.
+4. Prevent ordinary administrators from viewing individual ballots.
+5. Record election opening and closing events.
+6. Preserve election audit evidence.
+7. Protect election integrity.
+8. Ensure recount procedures are documented.
+
+Never implement a fake secret ballot.
+
+If the selected architecture cannot provide cryptographically defensible ballot secrecy and auditability, mark binding electronic elections as unavailable pending a specialized independent implementation.
+
+Remote voting, proxy rules, quorum rules, and election procedures must remain configurable until legally and constitutionally approved.
+
+==================================================
+PART 9 — FINANCIAL MANAGEMENT
+==================================================
+
+Build a complete institutional treasury system.
+
+MODULES:
+
+- Membership dues.
+- Donations.
+- Contributions.
+- Fundraising.
+- Grant management.
+- Restricted funds.
+- Official receipts.
+- Income records.
+- Expense records.
+- Reimbursements.
+- Budgets.
+- Committee allocations.
+- Financial statements.
+- Financial reporting.
+- Bank reconciliation.
+- Audit trails.
+
+APPROVAL CONTROLS:
+
+- Separation of duties.
+- Dual authorization for disbursements.
+- No self-approval of expenses.
+- Transaction history.
+- Supporting-document requirements.
+- Immutable financial audit records.
+
+Do not enable live payments or withdrawals until authorized banking arrangements and payment credentials are configured.
+
+==================================================
+PART 10 — COMMUNITY DEVELOPMENT
+==================================================
+
+Implement a complete community program management platform.
+
+PROGRAMS:
+
+- Scholarships.
+- Education assistance.
+- Youth leadership.
+- Cultural preservation.
+- Community assistance.
+- Humanitarian programs.
+- Nueva Era development initiatives.
+- Heritage restoration.
+- Volunteer initiatives.
+- Institutional partnerships.
+
+Every program must include:
+
+- Program description.
+- Responsible committee.
+- Project manager.
+- Objectives.
+- Budget.
+- Funding sources.
+- Implementation schedule.
+- Beneficiary records.
+- Supporting documents.
+- Progress reports.
+- Outcome indicators.
+- Completion report.
+
+Include a dedicated grant and partnership tracking module.
+
+==================================================
+PART 11 — EXECUTIVE ADMINISTRATION
+==================================================
+
+Create an enterprise-level administrative command center.
+
+DASHBOARD:
+
+- Total registered members.
+- Active members.
+- Pending applications.
+- Membership approvals.
+- Board composition.
+- Active committees.
+- Upcoming meetings.
+- Upcoming elections.
+- Financial summaries.
+- Donations.
+- Community programs.
+- Heritage archive statistics.
+- Pending approvals.
+- Compliance deadlines.
+- Security events.
+
+All dashboard statistics must come from actual database queries.
+
+Do not display fabricated figures or hardcoded operational statistics.
+
+ROLE-BASED ACCESS:
+
+PUBLIC VISITOR
+APPLICANT
+REGULAR MEMBER
+HONORARY MEMBER
+YOUTH PARTICIPANT
+PRESIDENT
+VICE PRESIDENT
+TRUSTEE
+SECRETARY
+TREASURER
+AUDIT COMMITTEE
+ELECTION COMMITTEE
+ETHICS COMMITTEE
+MED-CON COMMITTEE
+HERITAGE OFFICER
+DATA PROTECTION OFFICER
+SYSTEM ADMINISTRATOR
+
+Implement granular permissions.
+
+IMPORTANT SEPARATION:
+
+System administrators must not automatically receive:
+- Voting privileges.
+- Financial authorization.
+- Trustee authority.
+- Access to confidential ethics cases.
+- Access to private member information.
+
+Governance authority must come from approved institutional appointments, not technical administrator privileges.
+
+==================================================
+PART 12 — DATABASE IMPLEMENTATION
+==================================================
+
+Create a normalized PostgreSQL database.
+
+CORE TABLES:
+
+identity:
+- users
+- user_profiles
+- roles
+- permissions
+- role_permissions
+- user_roles
+
+membership:
+- members
+- membership_applications
+- membership_documents
+- membership_reviews
+- membership_decisions
+- membership_appeals
+- membership_status_history
+- membership_dues
+- membership_cards
+
+genealogy:
+- ancestors
+- family_branches
+- family_relationships
+- genealogical_sources
+- genealogical_verifications
+- living_person_consents
+
+heritage:
+- heritage_records
+- historical_documents
+- photographs
+- oral_histories
+- archive_categories
+- archive_access_rules
+- document_versions
+
+governance:
+- trustees
+- board_terms
+- committees
+- committee_members
+- assemblies
+- meetings
+- attendance
+- agendas
+- motions
+- resolutions
+- minutes
+
+elections:
+- elections
+- candidates
+- nominations
+- voter_eligibility_snapshots
+- voting_credentials
+- ballots
+- election_results
+- election_audit_events
+- election_protests
+
+finance:
+- financial_accounts
+- budgets
+- contributions
+- donations
+- expenses
+- disbursements
+- receipts
+- reimbursements
+- reconciliations
+- financial_approvals
+
+community:
+- programs
+- projects
+- beneficiaries
+- scholarships
+- volunteers
+- partnerships
+- program_reports
+
+administration:
+- announcements
+- notifications
+- email_logs
+- compliance_records
+- privacy_consents
+- audit_logs
+- security_events
+
+DATABASE REQUIREMENTS:
+
+- UUID primary keys.
+- Foreign-key integrity.
+- Appropriate indexes.
+- Database constraints.
+- Timestamps.
+- Controlled record updates.
+- Migration files.
+- Database backup.
+- PostgreSQL Row Level Security.
+- Private document storage.
+
+Create a database relationship diagram and schema documentation.
+
+Do not place all data into a single generic table.
+
+==================================================
+PART 13 — SECURITY AND PRIVACY
+==================================================
+
+Implement:
+
+- Strong authentication.
+- Multi-factor authentication.
+- Role-based access control.
+- PostgreSQL Row Level Security.
+- Server-side permission verification.
+- Secure document storage.
+- Encrypted connections.
+- Session management.
+- Rate limiting.
+- Input validation.
+- CSRF protection where applicable.
+- XSS protection.
+- SQL injection prevention.
+- Audit logging.
+- Backup and restoration.
+- Security monitoring.
+- Data retention controls.
+- Privacy consent management.
+
+Align privacy implementation with Philippine Republic Act 10173 and applicable regulations.
+
+Support relevant requirements of Republic Act 11232 and SEC reporting.
+
+Do not represent PPLA as incorporated until the Certificate of Incorporation is verified.
+
+==================================================
+PART 14 — UI/UX REQUIREMENTS
+==================================================
+
+Build a premium, modern, responsive design.
+
+DESKTOP:
+- Institutional navigation.
+- Wide heritage-inspired homepage.
+- Professional dashboard layouts.
+- Clear content hierarchy.
+
+TABLET:
+- Responsive grid layouts.
+- Collapsible navigation.
+- Readable data tables.
+
+MOBILE:
+- Mobile-first layout.
+- Touch-friendly navigation.
+- Responsive member cards.
+- Accessible forms.
+- Mobile genealogy navigation.
+- Compact administrative dashboards.
+
+DESIGN COMPONENTS:
+
+- Gold-accented buttons.
+- Maroon navigation.
+- Ivory cards.
+- Elegant typography.
+- Institutional iconography.
+- Tribal geometric separators.
+- Ancestral landscape imagery.
+- Accessible form components.
+- Status indicators.
+- Responsive data tables.
+- Confirmation dialogs.
+- Search and filtering.
+- Loading states.
+- Empty states.
+- Error states.
+
+Use subtle, performant animations.
+
+Do not compromise accessibility or usability for visual effects.
+
+==================================================
+PART 15 — DEVELOPMENT EXECUTION STRATEGY
+==================================================
+
+Execute development in the following sequence.
+
+PHASE 01:
+Foundation, environment, project structure, design system and database.
+
+PHASE 02:
+Public website and institutional content management.
+
+PHASE 03:
+Authentication, membership and member dashboards.
+
+PHASE 04:
+Genealogy and heritage archive.
+
+PHASE 05:
+Governance, board and committee management.
+
+PHASE 06:
+Election management and secret-ballot infrastructure.
+
+PHASE 07:
+Financial management and accounting.
+
+PHASE 08:
+Community development, grants and scholarships.
+
+PHASE 09:
+Executive dashboard, reports and compliance.
+
+PHASE 10:
+Security testing, integration, performance and deployment preparation.
+
+Do not create empty pages and mark the corresponding phase complete.
+
+Each phase must have:
+- Working frontend.
+- Connected backend.
+- Database implementation.
+- Authorization.
+- Validation.
+- Error handling.
+- Automated tests.
+- Documentation.
+
+Maintain a DEVELOPMENT_STATUS.md file containing:
+
+- Completed modules.
+- In-progress modules.
+- Remaining modules.
+- Database migration status.
+- API implementation status.
+- Test results.
+- Security findings.
+- Known limitations.
+- Deployment readiness.
+- Outstanding decisions.
+
+Update the file after every development milestone.
+
+==================================================
+PART 16 — TESTING AND QUALITY ASSURANCE
+==================================================
+
+Implement automated tests for:
+
+1. Registration.
+2. Authentication.
+3. Password recovery.
+4. Role permissions.
+5. Membership application.
+6. Membership approval.
+7. Membership rejection.
+8. Membership appeal.
+9. Genealogy relationships.
+10. Heritage archive access.
+11. General Assembly.
+12. Quorum calculations.
+13. Resolutions.
+14. Election eligibility.
+15. Duplicate voting prevention.
+16. Ballot privacy.
+17. Financial approvals.
+18. Audit records.
+19. Committee workflows.
+20. Community program management.
+21. Mobile responsiveness.
+22. Data protection.
+23. Database access policies.
+24. Backup restoration.
+
+Use realistic test data only.
+
+Never use real family identity documents or sensitive personal data in test environments.
+
+Production acceptance requires:
+
+- No unresolved critical security vulnerabilities.
+- No unresolved high-severity security vulnerabilities.
+- Verified database permissions.
+- Verified end-to-end workflows.
+- Verified backup restoration.
+- Successful browser regression.
+- Approved legal and governance procedures.
+
+==================================================
+PART 17 — REQUIRED DEVELOPMENT OUTPUTS
+==================================================
+
+Deliver the following actual project components:
+
+1. Complete responsive website.
+2. Official PPLA design system.
+3. Integrated membership portal.
+4. Genealogy platform.
+5. Heritage archive.
+6. Governance portal.
+7. Election management.
+8. Finance and treasury.
+9. Community development portal.
+10. Executive administration.
+11. Database schema.
+12. Database migrations.
+13. Backend APIs.
+14. Authentication and authorization.
+15. Notification system.
+16. Audit infrastructure.
+17. Automated testing.
+18. Technical documentation.
+19. Deployment documentation.
+20. Administrator operating manual.
+
+Include:
+
+README.md
+ARCHITECTURE.md
+DATABASE_SCHEMA.md
+API_DOCUMENTATION.md
+SECURITY.md
+DEVELOPMENT_STATUS.md
+DEPLOYMENT_GUIDE.md
+ADMINISTRATOR_GUIDE.md
+USER_GUIDE.md
+
+==================================================
+PART 18 — EXECUTION RULES
+==================================================
+
+THIS IS AN IMPLEMENTATION TASK.
+
+Follow these instructions:
+
+1. Start by inspecting the project environment.
+2. Identify the available framework and integrations.
+3. Establish the complete project structure.
+4. Load and apply the exact PPLA logo and branding assets.
+5. Build the design system.
+6. Implement the database and authentication.
+7. Implement actual application workflows.
+8. Connect all modules.
+9. Run tests.
+10. Fix errors before proceeding.
+11. Maintain development documentation.
+12. Continue until the complete authorized scope is implemented.
+
+DO NOT:
+
+- Stop after building a homepage.
+- Deliver a static mockup as a finished application.
+- Use fabricated database records as real information.
+- Create buttons without working actions.
+- Create forms that do not save records.
+- Expose sensitive credentials.
+- Bypass security policies.
+- Invent institutional decisions.
+- Invent family relationships.
+- Publish private information.
+- Claim deployment without successful verification.
+
+If an external service or credential is unavailable, implement the integration interface and identify the precise configuration required.
+
+Do not silently substitute a mock service for a production integration.
+
+==================================================
+PART 19 — FINAL SUCCESS CRITERIA
+==================================================
+
+The application is complete only when:
+
+- The official PPLA website operates correctly.
+- The original emblem and branding are consistently applied.
+- Membership registration and approval work.
+- The genealogy platform works.
+- The heritage archive works.
+- Governance workflows work.
+- Election security has been independently validated.
+- Financial controls work.
+- Committees have functioning workspaces.
+- Community programs can be administered.
+- Authentication and permissions are verified.
+- Database security is verified.
+- All critical automated tests pass.
+- Technical documentation is complete.
+- Production deployment requirements are documented.
+- Authorized PPLA representatives approve commissioning.
+
+FINAL DIRECTIVE:
+
+Build PPLA as a permanent, enterprise-grade digital institution that preserves the ancestral heritage of the Pedro Perlas Languisan family, supports democratic governance, promotes family unity, strengthens community development, and protects the legacy of future generations.
+
+Begin implementation now.
+
+Do not respond with another proposal. Inspect the environment, establish the project, and start building the actual application.
