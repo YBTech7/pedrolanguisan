@@ -45,6 +45,8 @@ jobs:
           test -f db/migrations/002_rls_policies.sql
           test -f db/migrations/003_security_atomicity_and_sequences.sql
           grep -q "ENABLE ROW LEVEL SECURITY" db/migrations/002_rls_policies.sql
+          grep -Fq 'AS $' db/migrations/002_rls_policies.sql
+          grep -Fq '$;' db/migrations/002_rls_policies.sql
           grep -q "institutional_sequences" db/migrations/003_security_atomicity_and_sequences.sql
           grep -q "backup_artifacts" db/migrations/003_security_atomicity_and_sequences.sql
 
