@@ -219,17 +219,35 @@ authAndPublicRouter.post('/auth/bootstrap', rateLimit('auth-bootstrap', 5, 60_00
       }
     }
 
+    // Commission exactly ONE initial role. Bootstrap must never combine technical administration
+    // with governance, financial, election, ethics, or privacy authority.
+    const allowedBootstrapRoles = new Set<RoleCode>([
+      'SYSTEM_ADMINISTRATOR',
+      'PRESIDENT',
+      'VICE_PRESIDENT',
+      'TRUSTEE',
+      'SECRETARY',
+      'TREASURER',
+      'AUDIT_COMMITTEE',
+      'ELECTION_COMMITTEE',
+      'ETHICS_COMMITTEE',
+      'MED_CON_COMMITTEE',
+      'HERITAGE_OFFICER',
+      'DATA_PROTECTION_OFFICER',
+    ]);
     const requestedInitialRoles: RoleCode[] = Array.isArray(req.body?.initialRoles)
       ? req.body.initialRoles
-      : [
-          'PRESIDENT',
-          'SECRETARY',
-          'TREASURER',
-          'HERITAGE_OFFICER',
-          'ELECTION_COMMITTEE',
-          'DATA_PROTECTION_OFFICER',
-          'SYSTEM_ADMINISTRATOR',
-        ];
+      : ['PRESIDENT'];
+    if (
+      requestedInitialRoles.length !== 1 ||
+      !allowedBootstrapRoles.has(requestedInitialRoles[0])
+    ) {
+      res.status(400).json({
+        error: 'Initial commissioning must assign exactly one authorized role. Additional roles require a separate, documented appointment.',
+        code: 'BOOTSTRAP_SINGLE_ROLE_REQUIRED',
+      });
+      return;
+    }
 
     const result = withTransaction(() => {
       const db = getDb();
@@ -249,26 +267,11 @@ authAndPublicRouter.post('/auth/bootstrap', rateLimit('auth-bootstrap', 5, 60_00
         `INSERT INTO user_profiles (id, user_id, first_name, last_name, directory_consent) VALUES (?, ?, ?, ?, 0)`
       ).run(uuid(), userId, firstName, lastName);
 
-      const allowedBootstrapRoles = new Set<RoleCode>([
-        'SYSTEM_ADMINISTRATOR',
-        'PRESIDENT',
-        'VICE_PRESIDENT',
-        'TRUSTEE',
-        'SECRETARY',
-        'TREASURER',
-        'AUDIT_COMMITTEE',
-        'ELECTION_COMMITTEE',
-        'ETHICS_COMMITTEE',
-        'MED_CON_COMMITTEE',
-        'HERITAGE_OFFICER',
-        'DATA_PROTECTION_OFFICER',
-      ]);
       const roleLookup = db.prepare(`SELECT id FROM roles WHERE code = ?`);
       const insertUR = db.prepare(
         `INSERT OR IGNORE INTO user_roles (id, user_id, role_id, granted_by, appointment_reference) VALUES (?, ?, ?, ?, ?)`
       );
-      const rolesToAssign = requestedInitialRoles.filter((r) => allowedBootstrapRoles.has(r));
-      if (rolesToAssign.length === 0) rolesToAssign.push('PRESIDENT');
+      const rolesToAssign = requestedInitialRoles;
 
       for (const rCode of rolesToAssign) {
         const rRow = roleLookup.get(rCode) as { id: string } | undefined;
