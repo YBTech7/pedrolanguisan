@@ -65,13 +65,22 @@ The project has a substantial implementation, but it is **not production-ready**
 
 ## Verification evidence
 
-A successful CI run was recorded on the prior remediation branch:
-https://github.com/YBTech7/pedrolanguisan/actions/runs/53165307653
+**Latest audit-branch verification: PASSED**  
+Run: https://github.com/YBTech7/pedrolanguisan/actions/runs/53170266539  
+Commit: `a8d1e0ada8ed53644f5e2ddb49dd9d99293d751d`
 
-The latest audit branch run must be evaluated separately because subsequent code and test changes were made:
-https://github.com/YBTech7/pedrolanguisan/actions
+- TypeScript typecheck: PASS
+- PostgreSQL migration guard (including opening and closing dollar-quote checks): PASS
+- Full automated suite: **18 tests passed, 0 failed**
+- Dependency security audit: PASS
+- Production frontend build: PASS
+- Build artifact uploaded: PASS
+- Production deployment job: SKIPPED by design on the audit branch; no production deployment was attempted.
 
-Do not treat the earlier successful run as proof that the latest audit branch passes.
+A preceding audit-branch run also passed all verification and build steps:
+https://github.com/YBTech7/pedrolanguisan/actions/runs/53170134121
+
+**Remaining CI qualification:** the checked-in Bun lockfile is still stale. The current passing workflow uses `bun install --no-save` to resolve dependencies without committing a regenerated lockfile. The main-branch CI run `53163278716` failed at frozen-lockfile installation; the remediation branch passes but reproducible frozen-lockfile installation is not yet restored.
 
 ## Additional confirmed backup coverage gap
 
@@ -116,6 +125,6 @@ The SQLite schema defines 84 tables. The current encrypted custodian snapshot en
 
 ## Release status
 
-**Current status: REMEDIATION IN PROGRESS — NOT APPROVED FOR PRODUCTION.**
+**Current status: CI VERIFICATION PASSED ON REMEDIATION BRANCH; PRODUCTION NOT APPROVED.**
 
 The branch is isolated from `main`. No production backend was deployed, no production database was migrated, and no changes were merged into `main`.
