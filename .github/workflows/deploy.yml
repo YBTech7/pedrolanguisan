@@ -26,9 +26,8 @@ jobs:
           node-version: 22
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
-      - name: Install dependencies
-        # Keep Pages builds consistent with the CI workflow while the committed lockfile is regenerated.
-        run: bun install --no-save
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
       - name: Type-check
         run: npm run lint
       - name: Run tests
