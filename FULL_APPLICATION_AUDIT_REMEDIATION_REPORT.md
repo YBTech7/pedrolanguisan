@@ -66,12 +66,12 @@ The project has a substantial implementation, but it is **not production-ready**
 ## Verification evidence
 
 **Latest audit-branch verification: PASSED**  
-Run: https://github.com/YBTech7/pedrolanguisan/actions/runs/53170376439  
-Commit: `01780e13fa82569506bbf86efc520e2eac3bc0ff`
+Run: https://github.com/YBTech7/pedrolanguisan/actions/runs/53170960723  
+Commit: `ff4e32202ff63eb4db486c4f8e7d28475f5b2112`
 
 - TypeScript typecheck: PASS
 - PostgreSQL migration guard (including opening and closing dollar-quote checks): PASS
-- Full automated suite: **18 tests passed, 0 failed**
+- Full automated suite: **19 tests passed, 0 failed**
 - Dependency security audit: PASS
 - Production frontend build: PASS
 - Build artifact uploaded: PASS
@@ -80,7 +80,7 @@ Commit: `01780e13fa82569506bbf86efc520e2eac3bc0ff`
 A preceding audit-branch run also passed all verification and build steps:
 https://github.com/YBTech7/pedrolanguisan/actions/runs/53170134121
 
-**Remaining CI qualification:** the checked-in Bun lockfile is still stale. The current passing workflow uses `bun install --no-save` to resolve dependencies without committing a regenerated lockfile. The main-branch CI run `53163278716` failed at frozen-lockfile installation; the remediation branch passes but reproducible frozen-lockfile installation is not yet restored.
+**Reproducible dependency installation: RESTORED ON REMEDIATION BRANCH.** The package manifest was aligned to the committed `esbuild ^0.25.0` lock entry, and both CI and GitHub Pages workflows now use `bun install --frozen-lockfile`. The latest run confirms frozen installation, typecheck, migration validation, all 19 tests, dependency audit, build and artifact upload pass.
 
 ## Additional confirmed backup coverage gap
 
@@ -123,8 +123,12 @@ The SQLite schema defines 84 tables. The current encrypted custodian snapshot en
 - Run typecheck, tests, dependency audit, migration validation, build, browser smoke tests and deployment health checks on every release candidate.
 - Add a backend deployment workflow separately from GitHub Pages.
 
+## Production startup safety gate
+
+`server.ts` now fails closed in `NODE_ENV=production` because the actual application persistence layer remains SQLite-backed. The PostgreSQL pool is only a connectivity probe and does not serve route CRUD. A regression test confirms production startup is rejected until a real PostgreSQL repository/adapter and authentication/RLS bridge are implemented and verified. This intentionally prevents a static Pages deployment or ephemeral-host SQLite database from being mistaken for a production-ready institutional backend.
+
 ## Release status
 
-**Current status: CI VERIFICATION PASSED ON REMEDIATION BRANCH; PRODUCTION NOT APPROVED.**
+**Current status: REPRODUCIBLE CI PASSED (19/19); PRODUCTION STARTUP BLOCKED BY DESIGN UNTIL POSTGRESQL RUNTIME IS COMPLETE.**
 
 The branch is isolated from `main`. No production backend was deployed, no production database was migrated, and no changes were merged into `main`.
