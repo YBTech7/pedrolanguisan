@@ -937,9 +937,9 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/finance/expenses/${expenseId}/approve`,
       { decision: 'APPROVED', remarks: 'Dual authorization complete.' },
-      thirdOfficerToken
+      officerToken
     );
-    assert.equal(secondApp.status, 200);
+    assert.equal(secondApp.status, 200, JSON.stringify(secondApp.data));
     assert.equal(secondApp.data.status, 'APPROVED');
 
     // Live automated transfer MUST be blocked when payment gateway is unconfigured (409)
