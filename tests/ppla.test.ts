@@ -344,7 +344,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     const thirdGrantResult = await api(
       'POST',
       `/api/admin/users/${thirdOfficerUserId}/roles`,
-      { roleCode: 'VICE_PRESIDENT', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-003' },
+      { roleCode: 'AUDIT_COMMITTEE', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-003' },
       officerToken
     );
     assert.equal(thirdGrantResult.status, 200);
@@ -937,7 +937,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/finance/expenses/${expenseId}/approve`,
       { decision: 'APPROVED', remarks: 'Dual authorization complete.' },
-      officerToken
+      thirdOfficerToken
     );
     assert.equal(secondApp.status, 200, JSON.stringify(secondApp.data));
     assert.equal(secondApp.data.status, 'APPROVED');
