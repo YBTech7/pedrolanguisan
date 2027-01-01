@@ -29,6 +29,12 @@ function parseAllowedOrigins(): string[] {
 export function validateProductionConfig(): { warnings: string[] } {
   const warnings: string[] = [];
   if (process.env.NODE_ENV === 'production') {
+    // HARD RELEASE GATE: database.ts still routes application reads/writes through node:sqlite.
+    // DATABASE_URL currently performs connectivity monitoring only; PostgreSQL is NOT the
+    // authoritative runtime adapter. Never boot a production API against ephemeral/local SQLite.
+    throw new Error(
+      'Production startup blocked: PostgreSQL is not yet the authoritative PPLA application database. Complete and verify the PostgreSQL runtime adapter and RLS/session integration before production commissioning.'
+    );
     if (!process.env.PPLA_SESSION_SECRET || process.env.PPLA_SESSION_SECRET.trim().length < 24) {
       throw new Error('PPLA_SESSION_SECRET must be configured with at least 24 characters before production startup.');
     }
