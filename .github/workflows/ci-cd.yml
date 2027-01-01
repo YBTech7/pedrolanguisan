@@ -2,7 +2,7 @@ name: PPLA Institutional Platform CI/CD
 
 on:
   push:
-    branches: [main, master, 'fix/**']
+    branches: [main, master, 'fix/**', 'audit/**']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
