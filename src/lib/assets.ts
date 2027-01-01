@@ -3,7 +3,7 @@
 // Never alter, recolor, stretch, or replace the official circular PPLA emblem.
 // ============================================================================
 
-const asset = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\\/+/, '')}`;
+const asset = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
 
 export const PPLA_ASSETS = {
   // Official Master Brand Assets (Preserved Unaltered)
