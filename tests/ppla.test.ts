@@ -348,6 +348,14 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       officerToken
     );
     assert.equal(thirdGrantResult.status, 200);
+    const thirdAuth = await api<{ user: { roles: string[]; permissions: string[] } }>(
+      'GET',
+      '/api/auth/me',
+      undefined,
+      thirdOfficerToken
+    );
+    assert.equal(thirdAuth.status, 200);
+    assert.ok(thirdAuth.data.user.permissions.includes('finance:approve_disbursement'), JSON.stringify(thirdAuth.data.user));
 
     const createRoleAccount = async (email: string, firstName: string, roleCode: string): Promise<string> => {
       const reg = await api<{ verificationCodePreview: string; user: { id: string } }>('POST', '/api/auth/register', {
@@ -939,7 +947,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       { decision: 'APPROVED', remarks: 'Dual authorization complete.' },
       thirdOfficerToken
     );
-    assert.equal(secondApp.status, 200, JSON.stringify(secondApp.data));
+    if (secondApp.status !== 200) throw new Error(`Second distinct approver rejected: ${JSON.stringify(secondApp.data)}`);
     assert.equal(secondApp.data.status, 'APPROVED');
 
     // Live automated transfer MUST be blocked when payment gateway is unconfigured (409)
