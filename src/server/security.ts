@@ -570,6 +570,24 @@ export function requireAuthAllowUnverified(req: AuthedRequest, res: Response, ne
   next();
 }
 
+function enforcePrivilegedOfficerMfa(req: AuthedRequest, res: Response): boolean {
+  const enforcementEnabled =
+    process.env.NODE_ENV === 'production' || process.env.PPLA_ENFORCE_OFFICER_MFA === 'true';
+  if (!enforcementEnabled || !req.authUser) return true;
+
+  const isPrivileged = req.authUser.roles.some((r) => PRIVILEGED_OFFICER_ROLES.has(r));
+  const isMfaRoute =
+    req.path.startsWith('/auth/mfa') || req.path === '/auth/me' || req.path === '/auth/logout';
+  if (isPrivileged && !req.authUser.mfaEnabled && !isMfaRoute) {
+    res.status(403).json({
+      error: 'Multi-Factor Authentication (TOTP MFA) enrollment is mandatory for privileged officers.',
+      code: 'MFA_ENROLLMENT_REQUIRED',
+    });
+    return false;
+  }
+  return true;
+}
+
 export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
   if (!req.authUser) {
     res.status(401).json({ error: 'Authentication required. Please sign in to access this resource.' });
@@ -582,18 +600,7 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
     });
     return;
   }
-  // Optional strict MFA enforcement policy for privileged officers
-  if (process.env.PPLA_ENFORCE_OFFICER_MFA === 'true') {
-    const isPrivileged = req.authUser.roles.some((r) => PRIVILEGED_OFFICER_ROLES.has(r));
-    const isMfaRoute = req.path.startsWith('/auth/mfa') || req.path === '/auth/me' || req.path === '/auth/logout';
-    if (isPrivileged && !req.authUser.mfaEnabled && !isMfaRoute) {
-      res.status(403).json({
-        error: 'Multi-Factor Authentication (TOTP MFA) enrollment is mandatory for privileged officers.',
-        code: 'MFA_ENROLLMENT_REQUIRED',
-      });
-      return;
-    }
-  }
+  if (!enforcePrivilegedOfficerMfa(req, res)) return;
   next();
 }
 
@@ -610,6 +617,7 @@ export function requirePermission(...requiredPermissions: string[]) {
       });
       return;
     }
+    if (!enforcePrivilegedOfficerMfa(req, res)) return;
     const allowed = requiredPermissions.some((p) => req.authUser!.permissions.includes(p));
     if (!allowed) {
       recordSecurityEvent(

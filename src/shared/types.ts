@@ -100,7 +100,7 @@ export interface IntegrationStatus {
 }
 
 export interface DatabaseHealthStatus {
-  engine: 'sqlite-local' | 'postgresql-configured';
+  engine: 'sqlite-local' | 'postgresql-configured' | 'postgresql-authoritative';
   sqliteIntegrity: string;
   postgresConfigured: boolean;
   postgresConnected: boolean;

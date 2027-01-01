@@ -30,7 +30,7 @@ export function validateProductionConfig(): { warnings: string[] } {
   const warnings: string[] = [];
   if (process.env.NODE_ENV === 'production') {
     if (!process.env.PPLA_SESSION_SECRET || process.env.PPLA_SESSION_SECRET.trim().length < 24) {
-      warnings.push('PPLA_SESSION_SECRET is missing or shorter than 24 characters in production.');
+      throw new Error('PPLA_SESSION_SECRET must be configured with at least 24 characters before production startup.');
     }
     if (!process.env.PPLA_BACKUP_ENCRYPTION_KEY || process.env.PPLA_BACKUP_ENCRYPTION_KEY.trim().length < 24) {
       warnings.push('PPLA_BACKUP_ENCRYPTION_KEY is missing; encrypted full custodian backups will reject creation until configured.');
@@ -38,6 +38,12 @@ export function validateProductionConfig(): { warnings: string[] } {
     if (!process.env.PPLA_ADMIN_PASSCODE || process.env.PPLA_ADMIN_PASSCODE.trim().length < 12) {
       warnings.push('PPLA_ADMIN_PASSCODE is missing or short; first-run commissioning requires a strong passcode in production.');
     }
+    // HARD RELEASE GATE: database.ts still routes application reads/writes through node:sqlite.
+    // DATABASE_URL currently performs connectivity monitoring only; PostgreSQL is NOT the
+    // authoritative runtime adapter. Never boot a production API against ephemeral/local SQLite.
+    throw new Error(
+      'Production startup blocked: PostgreSQL is not yet the authoritative PPLA application database. Complete and verify the PostgreSQL runtime adapter and RLS/session integration before production commissioning.'
+    );
   }
   return { warnings };
 }
@@ -126,7 +132,10 @@ export function createApp() {
       const dbHealth = await getDatabaseHealth();
       const sqliteOk = dbHealth.sqliteIntegrity === 'ok';
       const postgresOk = !dbHealth.postgresConfigured || dbHealth.postgresConnected;
-      const ready = sqliteOk && postgresOk;
+      // PostgreSQL is currently probed for connectivity only; application CRUD still uses SQLite.
+      // Never advertise production readiness until PostgreSQL is the authoritative runtime adapter.
+      const productionDatabaseReady = !isProd || dbHealth.engine === 'postgresql-authoritative';
+      const ready = sqliteOk && postgresOk && productionDatabaseReady;
       res.status(ready ? 200 : 503).json({
         ready,
         service: 'PPLA Institutional Platform API',
@@ -135,6 +144,7 @@ export function createApp() {
           sqliteIntegrity: dbHealth.sqliteIntegrity,
           postgresConfigured: dbHealth.postgresConfigured,
           postgresConnected: dbHealth.postgresConnected,
+          productionDatabaseReady,
           appliedMigrationsCount: dbHealth.appliedMigrations.length,
         },
         checkedAt: dbHealth.checkedAt,

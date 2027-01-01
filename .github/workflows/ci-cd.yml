@@ -2,7 +2,7 @@ name: PPLA Institutional Platform CI/CD
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, 'fix/**', 'audit/**']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
@@ -42,6 +42,8 @@ jobs:
           test -f db/migrations/002_rls_policies.sql
           test -f db/migrations/003_security_atomicity_and_sequences.sql
           grep -q "ENABLE ROW LEVEL SECURITY" db/migrations/002_rls_policies.sql
+          grep -Fq 'AS $' db/migrations/002_rls_policies.sql
+          grep -Fq '$;' db/migrations/002_rls_policies.sql
           grep -q "institutional_sequences" db/migrations/003_security_atomicity_and_sequences.sql
           grep -q "backup_artifacts" db/migrations/003_security_atomicity_and_sequences.sql
 
@@ -49,7 +51,7 @@ jobs:
         run: npm test
 
       - name: Run dependency security audit
-        run: bun audit --audit-level=high || true
+        run: bun audit --audit-level=high
 
       - name: Build production frontend bundle
         run: npm run build
