@@ -66,8 +66,8 @@ The project has a substantial implementation, but it is **not production-ready**
 ## Verification evidence
 
 **Latest audit-branch verification: PASSED**  
-Run: https://github.com/YBTech7/pedrolanguisan/actions/runs/53170266539  
-Commit: `a8d1e0ada8ed53644f5e2ddb49dd9d99293d751d`
+Run: https://github.com/YBTech7/pedrolanguisan/actions/runs/53170376439  
+Commit: `01780e13fa82569506bbf86efc520e2eac3bc0ff`
 
 - TypeScript typecheck: PASS
 - PostgreSQL migration guard (including opening and closing dollar-quote checks): PASS
