@@ -112,7 +112,7 @@ export const VisionMissionPage: React.FC<VisionMissionPageProps> = ({
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.25 }}
               transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
-              className="lg:col-span-6 relative bg-[#F2E8D5] border border-[#C6A15B]/55 p-8 md:p-10 flex flex-col justify-between overflow-hidden"
+              className="lg:col-span-6 relative min-w-0 bg-[#F2E8D5] border border-[#C6A15B]/55 p-8 md:p-10 flex flex-col gap-8 overflow-hidden"
             >
               <TribalPatternBackground variant="maroon" position="top" className="opacity-35" />
               <div className="relative space-y-4">
@@ -126,14 +126,14 @@ export const VisionMissionPage: React.FC<VisionMissionPageProps> = ({
                   To stand as a permanent, united, and democratically governed family heritage institution that faithfully safeguards the ancestral legacy of Pedro Perlas Languisan while uplifting education, cultural pride, and community well-being for generations to come.
                 </p>
               </div>
-              <div className="relative pt-6 mt-6 border-t border-[#79533C]/20 flex items-center justify-between gap-4">
-                <span className="font-formal italic text-sm text-[#5A1026]">
+              <div className="relative mt-auto pt-6 border-t border-[#79533C]/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+                <span className="font-formal italic text-sm leading-relaxed text-[#5A1026] min-w-0">
                   Rooted in Nueva Era, Ilocos Norte
                 </span>
                 <button
                   type="button"
                   onClick={() => onNavigate('founding-history')}
-                  className="text-xs font-semibold text-[#5A1026] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                  className="shrink-0 self-start sm:self-auto text-xs font-semibold text-[#5A1026] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   Founding History <ArrowRight className="w-3.5 h-3.5" />
                 </button>
@@ -146,9 +146,9 @@ export const VisionMissionPage: React.FC<VisionMissionPageProps> = ({
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.25 }}
               transition={{ duration: 0.52, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-              className="lg:col-span-6 relative bg-[#390B19] text-[#F2E8D5] border border-[#C6A15B]/55 p-8 md:p-10 flex flex-col justify-between overflow-hidden"
+              className="lg:col-span-6 relative min-w-0 bg-[#390B19] text-[#F2E8D5] border border-[#C6A15B]/55 p-8 md:p-10 flex flex-col gap-8 overflow-hidden"
             >
-              <TribalPatternBackground variant="gold" position="background" />
+              <TribalPatternBackground variant="gold" position="top" className="opacity-80" />
               <div className="relative space-y-4">
                 <p className="text-xs tracking-[0.22em] text-[#C6A15B] font-semibold">
                   INSTITUTIONAL MISSION
@@ -160,14 +160,14 @@ export const VisionMissionPage: React.FC<VisionMissionPageProps> = ({
                   To maintain verified genealogical and cultural archives, practice accountable and transparent governance under approved Bylaws, steward institutional resources with strict financial integrity, and cultivate scholarships and civic development initiatives.
                 </p>
               </div>
-              <div className="relative pt-6 mt-6 border-t border-[#C6A15B]/30 flex items-center justify-between gap-4">
-                <span className="font-formal italic text-sm text-[#DFC389]">
+              <div className="relative mt-auto pt-6 border-t border-[#C6A15B]/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+                <span className="font-formal italic text-sm leading-relaxed text-[#DFC389] min-w-0">
                   Guided by Approved Bylaws &amp; Audit Integrity
                 </span>
                 <button
                   type="button"
                   onClick={() => onNavigate('board')}
-                  className="text-xs font-semibold text-[#DFC389] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                  className="shrink-0 self-start sm:self-auto text-xs font-semibold text-[#DFC389] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   Governance Structure <ArrowRight className="w-3.5 h-3.5" />
                 </button>
