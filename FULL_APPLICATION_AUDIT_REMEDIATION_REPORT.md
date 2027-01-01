@@ -73,6 +73,10 @@ https://github.com/YBTech7/pedrolanguisan/actions
 
 Do not treat the earlier successful run as proof that the latest audit branch passes.
 
+## Additional confirmed backup coverage gap
+
+The SQLite schema defines 84 tables. The current encrypted custodian snapshot enumerates only a subset of business tables (approximately 21) and omits numerous operational records such as governance/election records, voting eligibility and audit history, financial approvals/reconciliations, scholarship and beneficiary records, program reports, and security/consent metadata. Therefore the existing `ENCRYPTED_FULL_CUSTODIAN` label overstates backup coverage. A complete, schema-aware backup/restore implementation must explicitly inventory every table, define safe handling for authentication secrets and personal information, and verify referential integrity. This remains a P0/P1 recovery blocker; it was identified but not silently changed to avoid creating an unsafe export of secrets or private records.
+
 ## Remaining implementation plan
 
 ### P0 — Production architecture
