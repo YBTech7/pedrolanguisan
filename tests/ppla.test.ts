@@ -1092,6 +1092,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       verified: boolean;
       decryptionVerified: boolean;
       isolatedRestoreStatus: string;
+      restorePerformed: boolean;
     }>(
       'POST',
       `/api/admin/backup/${created.data.id}/verify-restore`,
@@ -1101,7 +1102,8 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     assert.equal(verifyRestore.status, 200);
     assert.equal(verifyRestore.data.verified, true);
     assert.equal(verifyRestore.data.decryptionVerified, true);
-    assert.equal(verifyRestore.data.isolatedRestoreStatus, 'VERIFIED_OK');
+    assert.equal(verifyRestore.data.isolatedRestoreStatus, 'NOT_PERFORMED_MANIFEST_ONLY');
+    assert.equal(verifyRestore.data.restorePerformed, false);
     delete process.env.PPLA_BACKUP_ENCRYPTION_KEY;
   });
 
