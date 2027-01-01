@@ -323,7 +323,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     const secondGrantResult = await api(
       'POST',
       `/api/admin/users/${secondOfficerUserId}/roles`,
-      { roleCode: 'AUDIT_COMMITTEE', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-002' },
+      { roleCode: 'TRUSTEE', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-002' },
       officerToken
     );
     assert.equal(secondGrantResult.status, 200);
@@ -344,7 +344,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     const thirdGrantResult = await api(
       'POST',
       `/api/admin/users/${thirdOfficerUserId}/roles`,
-      { roleCode: 'AUDIT_COMMITTEE', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-003' },
+      { roleCode: 'VICE_PRESIDENT', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-003' },
       officerToken
     );
     assert.equal(thirdGrantResult.status, 200);
@@ -400,7 +400,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       },
       applicantToken
     );
-    assert.equal(appRes.status, 201);
+    assert.equal(appRes.status, 201, JSON.stringify(appRes.data));
     applicationId = appRes.data.application.id;
     assert.equal(appRes.data.application.status, 'SUBMITTED');
 
@@ -538,7 +538,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       { memberId, fiscalYear: 2027, amount: 500, status: 'PAID' },
       financeOfficerToken
     );
-    assert.equal(dues.status, 201);
+    assert.equal(dues.status, 201, JSON.stringify(dues.data));
     assert.match(dues.data.receiptNumber, /^PPLA-OR-2027-\d{4}$/);
   });
 
@@ -550,7 +550,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       { name: 'Synthetic Test Branch A', progenitorName: 'Test Progenitor', regionOrigin: 'Test Region' },
       heritageOfficerToken
     );
-    assert.equal(br.status, 201);
+    assert.equal(br.status, 201, JSON.stringify(br.data));
     branchId = br.data.id;
 
     // Submit historical deceased ancestor & living descendant (both default to unpublished + UNVERIFIED)
@@ -813,7 +813,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       },
       electionOfficerToken
     );
-    assert.equal(elec.status, 201);
+    assert.equal(elec.status, 201, JSON.stringify(elec.data));
     assert.equal(elec.data.bindingElectronicBallotEnabled, false);
     electionId = elec.data.id;
 
@@ -883,7 +883,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       { donorName: 'Synthetic Benefactor', amount: 15000, purpose: 'Heritage Archive Digitization' },
       financeOfficerToken
     );
-    assert.equal(don.status, 201);
+    assert.equal(don.status, 201, JSON.stringify(don.data));
     assert.match(don.data.receiptNumber, /^PPLA-OR-\d{4}-\d{4}$/);
 
     // Officer 1 records an expense
@@ -1079,7 +1079,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       },
       heritageOfficerToken
     );
-    assert.equal(unconsentedLiving.status, 201);
+    assert.equal(unconsentedLiving.status, 201, JSON.stringify(unconsentedLiving.data));
 
     const confArchive = await api<{ id: string }>(
       'POST',
