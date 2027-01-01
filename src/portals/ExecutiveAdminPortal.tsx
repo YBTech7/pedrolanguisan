@@ -210,12 +210,13 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
       const res = await apiRequest<{
         verified: boolean;
         isolatedRestoreStatus: string;
+        restorePerformed: boolean;
         verifiedTables: number;
       }>(`/admin/backup/${backupId}/verify-restore`, {
         method: 'POST',
       });
       setNotice(
-        `Restore verification ${res.verified ? 'PASSED' : 'FAILED'}: ${res.isolatedRestoreStatus} across ${res.verifiedTables} tables in isolated verification database.`
+        `Backup integrity check ${res.verified ? 'PASSED' : 'FAILED'}: ${res.isolatedRestoreStatus} across ${res.verifiedTables} table manifests. Full database restore performed: ${res.restorePerformed ? 'YES' : 'NO'}.`
       );
       await loadDashboard();
     } catch (err: any) { setError(err.message); }
