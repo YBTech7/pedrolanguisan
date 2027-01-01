@@ -3,38 +3,40 @@
 // Never alter, recolor, stretch, or replace the official circular PPLA emblem.
 // ============================================================================
 
+const asset = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\\/+/, '')}`;
+
 export const PPLA_ASSETS = {
   // Official Master Brand Assets (Preserved Unaltered)
-  emblem: '/assets/aistudio/Emblazoned_Heritage_Association_Emblem1_86252d28.png',
-  brandGuide: '/assets/aistudio/Branding-details_1592752a.png',
+  emblem: asset('/assets/aistudio/Emblazoned_Heritage_Association_Emblem1_86252d28.png'),
+  brandGuide: asset('/assets/aistudio/Branding-details_1592752a.png'),
 
   // Collection A: Ancestral Mountains (Nueva Era & Mount Simminublan-inspired)
-  nuevaEraMountains: '/src/assets/images/nueva_era_simminublan_mountains_1798813207540.jpg',
-  nuevaEraForestHighlands: '/src/assets/images/nueva_era_forest_highlands_1798814778792.jpg',
-  heroMountains: '/src/assets/images/hero_ancestral_mountains_1798811313416.jpg',
-  valleyTerraceSunrise: '/src/assets/images/valley_terrace_sunrise_1798813974158.jpg',
+  nuevaEraMountains: asset('/src/assets/images/nueva_era_simminublan_mountains_1798813207540.jpg'),
+  nuevaEraForestHighlands: asset('/src/assets/images/nueva_era_forest_highlands_1798814778792.jpg'),
+  heroMountains: asset('/src/assets/images/hero_ancestral_mountains_1798811313416.jpg'),
+  valleyTerraceSunrise: asset('/src/assets/images/valley_terrace_sunrise_1798813974158.jpg'),
 
   // Collection B: Traditional Gong and Drum
-  ceremonialGong: '/src/assets/images/ceremonial_bronze_gong_1798813208689.jpg',
-  traditionalDrum: '/src/assets/images/traditional_wooden_drum_1798813209865.jpg',
-  gongAndDrum: '/src/assets/images/cultural_gong_drum_1798811313491.jpg',
+  ceremonialGong: asset('/src/assets/images/ceremonial_bronze_gong_1798813208689.jpg'),
+  traditionalDrum: asset('/src/assets/images/traditional_wooden_drum_1798813209865.jpg'),
+  gongAndDrum: asset('/src/assets/images/cultural_gong_drum_1798811313491.jpg'),
 
   // Collection C: Traditional Weaving & Indigenous-Inspired Textiles
-  handloomWeaving: '/src/assets/images/artisan_handloom_weaving_1798813209410.jpg',
-  wovenTextile: '/src/assets/images/heritage_woven_textile_1798811313242.jpg',
-  wovenStillLife: '/src/assets/images/woven_heritage_stilllife_1798813972848.jpg',
+  handloomWeaving: asset('/src/assets/images/artisan_handloom_weaving_1798813209410.jpg'),
+  wovenTextile: asset('/src/assets/images/heritage_woven_textile_1798811313242.jpg'),
+  wovenStillLife: asset('/src/assets/images/woven_heritage_stilllife_1798813972848.jpg'),
 
   // Collection D & E: Ancestral Homes, Governance & Community Activities
-  ancestralHomes: '/src/assets/images/heritage_ancestral_homes_1798811312983.jpg',
-  familyGathering: '/src/assets/images/family_gathering_heritage_1798813210483.jpg',
-  communityHall: '/src/assets/images/community_education_heritage_1798811313825.jpg',
-  governancePavilion: '/src/assets/images/governance_council_pavilion_1798813971148.jpg',
-  archivalManuscripts: '/src/assets/images/archival_heritage_manuscripts_1798813971206.jpg',
-  foundingCharterScroll: '/src/assets/images/founding_charter_scroll_1798814782268.jpg',
+  ancestralHomes: asset('/src/assets/images/heritage_ancestral_homes_1798811312983.jpg'),
+  familyGathering: asset('/src/assets/images/family_gathering_heritage_1798813210483.jpg'),
+  communityHall: asset('/src/assets/images/community_education_heritage_1798811313825.jpg'),
+  governancePavilion: asset('/src/assets/images/governance_council_pavilion_1798813971148.jpg'),
+  archivalManuscripts: asset('/src/assets/images/archival_heritage_manuscripts_1798813971206.jpg'),
+  foundingCharterScroll: asset('/src/assets/images/founding_charter_scroll_1798814782268.jpg'),
 
   // Collection F: Family, Education & Generational Heritage
-  youthEldersEducation: '/src/assets/images/youth_elders_education_1798813973561.jpg',
-  intergenerationalVista: '/src/assets/images/intergenerational_legacy_vista_1798813213646.jpg',
+  youthEldersEducation: asset('/src/assets/images/youth_elders_education_1798813973561.jpg'),
+  intergenerationalVista: asset('/src/assets/images/intergenerational_legacy_vista_1798813213646.jpg'),
 } as const;
 
 export const PPLA_MOTTO = {
