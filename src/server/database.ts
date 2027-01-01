@@ -251,7 +251,9 @@ export async function getDatabaseHealth(): Promise<DatabaseHealthStatus> {
   }
 
   return {
-    engine: postgresConfigured ? 'postgresql-configured' : 'sqlite-local',
+    // The application query layer still uses node:sqlite. DATABASE_URL currently enables
+    // a connectivity probe only; it does not make PostgreSQL the authoritative runtime.
+    engine: 'sqlite-local',
     sqliteIntegrity: integrityRow.integrity_check,
     postgresConfigured,
     postgresConnected,
