@@ -137,6 +137,15 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     const statusBefore = await api<{ bootstrapRequired: boolean }>('GET', '/api/auth/bootstrap-status');
     assert.equal(statusBefore.status, 200);
     assert.equal(statusBefore.data.bootstrapRequired, true);
+    const multiRoleBootstrap = await api('POST', '/api/auth/bootstrap', {
+      email: 'invalid.multirole@example.test',
+      password: 'StrongPassword!2027',
+      firstName: 'Invalid',
+      lastName: 'MultiRole',
+      initialRoles: ['PRESIDENT', 'SYSTEM_ADMINISTRATOR'],
+    });
+    assert.equal(multiRoleBootstrap.status, 400);
+
 
     const boot = await api<{ token: string; user: { id: string; roles: string[] } }>('POST', '/api/auth/bootstrap', {
       email: 'commissioning.officer@example.test',
@@ -149,7 +158,8 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     officerToken = boot.data.token;
     officerUserId = boot.data.user.id;
     assert.ok(boot.data.user.roles.includes('PRESIDENT'));
-    assert.ok(boot.data.user.roles.includes('TREASURER'));
+    assert.equal(boot.data.user.roles.includes('TREASURER'), false);
+    assert.equal(boot.data.user.roles.includes('SYSTEM_ADMINISTRATOR'), false);
 
     // Second bootstrap attempt without passcode must be strictly blocked
     const secondBoot = await api('POST', '/api/auth/bootstrap', {
