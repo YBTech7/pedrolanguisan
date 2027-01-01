@@ -1067,7 +1067,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         birthPlace: 'Private Hometown',
         visibility: 'PRIVATE',
       },
-      officerToken
+      heritageOfficerToken
     );
     assert.equal(unconsentedLiving.status, 201);
 
