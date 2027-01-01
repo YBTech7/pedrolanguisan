@@ -1553,11 +1553,12 @@ financeCommunityAdminRouter.post(
       };
       const expectedCounts = JSON.parse(art.row_counts_json) as Record<string, number>;
 
-      // Isolated in-memory SQLite verification restore (never touches live database)
-      const sandboxDb = new DatabaseSync(':memory:');
+      // Manifest-only validation: checks the artifact payload and declared row counts in an isolated scratch database.
+      // This is NOT a full schema/data restore drill and must never be reported as one.
+      const manifestDb = new DatabaseSync(':memory:');
       try {
-        sandboxDb.exec(`CREATE TABLE restore_verification_manifest (table_name TEXT PRIMARY KEY, restored_rows INTEGER NOT NULL)`);
-        const ins = sandboxDb.prepare(`INSERT INTO restore_verification_manifest (table_name, restored_rows) VALUES (?, ?)`);
+        manifestDb.exec(`CREATE TABLE payload_manifest_check (table_name TEXT PRIMARY KEY, declared_rows INTEGER NOT NULL)`);
+        const ins = manifestDb.prepare(`INSERT INTO payload_manifest_check (table_name, declared_rows) VALUES (?, ?)`);
         for (const [tbl, expected] of Object.entries(expectedCounts)) {
           const actualRows = Array.isArray(parsed.snapshot[tbl]) ? parsed.snapshot[tbl].length : -1;
           if (actualRows !== expected) {
@@ -1565,22 +1566,22 @@ financeCommunityAdminRouter.post(
           }
           ins.run(tbl, actualRows);
         }
-        const integrity = sandboxDb.prepare(`PRAGMA integrity_check`).get() as { integrity_check: string };
+        const integrity = manifestDb.prepare(`PRAGMA integrity_check`).get() as { integrity_check: string };
         if (integrity.integrity_check !== 'ok') {
           throw new Error('Isolated restore database failed integrity check.');
         }
       } finally {
-        sandboxDb.close();
+        manifestDb.close();
       }
 
-      db.prepare(`UPDATE backup_artifacts SET last_verified_at = datetime('now'), last_verify_result = 'VERIFIED_OK' WHERE id = ?`).run(art.id);
+      db.prepare(`UPDATE backup_artifacts SET last_verified_at = datetime('now'), last_verify_result = 'INTEGRITY_VERIFIED_RESTORE_NOT_PERFORMED' WHERE id = ?`).run(art.id);
       recordAuditLog(
         req.authUser!.id,
         req.authUser!.email,
-        'BACKUP_RESTORE_VERIFIED',
+        'BACKUP_INTEGRITY_VERIFIED',
         'backup_artifacts',
         art.id,
-        `Checksum OK, Decryption OK (${Boolean(art.is_encrypted)}), Isolated Restore OK`,
+        `Checksum OK, decryption verified (${Boolean(art.is_encrypted)}); payload manifest checked. Full restore was NOT performed.`, 
         req.ip || null
       );
 
@@ -1590,7 +1591,8 @@ financeCommunityAdminRouter.post(
         backupType: art.backup_type,
         checksumValid: true,
         decryptionVerified: Boolean(art.is_encrypted),
-        isolatedRestoreStatus: 'VERIFIED_OK',
+        isolatedRestoreStatus: 'NOT_PERFORMED_MANIFEST_ONLY',
+        restorePerformed: false,
         verifiedTables: Object.keys(expectedCounts).length,
       });
     } catch (err: any) {
