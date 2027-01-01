@@ -320,12 +320,13 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     assert.equal(verOff2.status, 200);
     secondOfficerToken = verOff2.data.token;
     secondOfficerUserId = regOff2.data.user.id;
-    await api(
+    const secondGrantResult = await api(
       'POST',
       `/api/admin/users/${secondOfficerUserId}/roles`,
       { roleCode: 'AUDIT_COMMITTEE', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-002' },
       officerToken
     );
+    assert.equal(secondGrantResult.status, 200);
 
     const regOff3 = await api<{ verificationCodePreview: string; user: { id: string } }>('POST', '/api/auth/register', {
       email: 'third.officer@example.test',
@@ -340,12 +341,13 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     assert.equal(verOff3.status, 200);
     thirdOfficerToken = verOff3.data.token;
     thirdOfficerUserId = regOff3.data.user.id;
-    await api(
+    const thirdGrantResult = await api(
       'POST',
       `/api/admin/users/${thirdOfficerUserId}/roles`,
       { roleCode: 'VICE_PRESIDENT', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-003' },
       officerToken
     );
+    assert.equal(thirdGrantResult.status, 200);
 
     const createRoleAccount = async (email: string, firstName: string, roleCode: string): Promise<string> => {
       const reg = await api<{ verificationCodePreview: string; user: { id: string } }>('POST', '/api/auth/register', {
@@ -526,7 +528,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       '/api/membership/dues',
       { memberId, fiscalYear: 2027, amount: 500, status: 'PAID' },
-      officerToken
+      financeOfficerToken
     );
     assert.equal(dues.status, 201);
     assert.match(dues.data.receiptNumber, /^PPLA-OR-2027-\d{4}$/);
@@ -1080,7 +1082,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         summary: 'Must never appear in sanitized backup export.',
         classification: 'CONFIDENTIAL',
       },
-      officerToken
+      heritageOfficerToken
     );
     assert.equal(confArchive.status, 201);
 
