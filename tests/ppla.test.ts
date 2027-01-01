@@ -85,6 +85,9 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
   let thirdOfficerUserId = '';
   let sysAdminToken = '';
   let sysAdminUserId = '';
+  let financeOfficerToken = '';
+  let electionOfficerToken = '';
+  let heritageOfficerToken = '';
   let applicantToken = '';
   let applicantUserId = '';
   let memberId = '';
@@ -320,7 +323,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     await api(
       'POST',
       `/api/admin/users/${secondOfficerUserId}/roles`,
-      { roleCode: 'PRESIDENT', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-002' },
+      { roleCode: 'AUDIT_COMMITTEE', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-002' },
       officerToken
     );
 
@@ -343,6 +346,33 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       { roleCode: 'VICE_PRESIDENT', action: 'GRANT', appointmentReference: 'TEST-BOARD-RES-003' },
       officerToken
     );
+
+    const createRoleAccount = async (email: string, firstName: string, roleCode: string): Promise<string> => {
+      const reg = await api<{ verificationCodePreview: string; user: { id: string } }>('POST', '/api/auth/register', {
+        email,
+        password: 'RoleFixturePass!2027',
+        firstName,
+        lastName: 'RoleFixture',
+        privacyConsent: true,
+      });
+      assert.equal(reg.status, 201);
+      const verified = await api<{ token: string }>('POST', '/api/auth/verify-email', {
+        code: reg.data.verificationCodePreview,
+      });
+      assert.equal(verified.status, 200);
+      const grant = await api(
+        'POST',
+        `/api/admin/users/${reg.data.user.id}/roles`,
+        { roleCode, action: 'GRANT', appointmentReference: `TEST-BOARD-APPOINTMENT-${roleCode}` },
+        officerToken
+      );
+      assert.equal(grant.status, 200);
+      return verified.data.token;
+    };
+
+    financeOfficerToken = await createRoleAccount('finance.fixture@example.test', 'Finance', 'TREASURER');
+    electionOfficerToken = await createRoleAccount('elections.fixture@example.test', 'Election', 'ELECTION_COMMITTEE');
+    heritageOfficerToken = await createRoleAccount('heritage.fixture@example.test', 'Heritage', 'HERITAGE_OFFICER');
   });
 
   it('5. End-to-End Membership Lifecycle: apply, attach doc, committee review, Board reject, appeal, uphold -> Member ID & card, resignation & reinstatement', async () => {
@@ -508,7 +538,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       '/api/genealogy/branches',
       { name: 'Synthetic Test Branch A', progenitorName: 'Test Progenitor', regionOrigin: 'Test Region' },
-      officerToken
+      heritageOfficerToken
     );
     assert.equal(br.status, 201);
     branchId = br.data.id;
@@ -567,7 +597,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         publish: true,
         reviewNotes: 'Corroborated with archival registry entry.',
       },
-      officerToken
+      heritageOfficerToken
     );
     await api(
       'POST',
@@ -580,7 +610,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         publish: true,
         reviewNotes: 'Recorded pending RA 10173 living-person consent.',
       },
-      officerToken
+      heritageOfficerToken
     );
 
     // Living person MUST be privacy-shielded for non-curator members prior to explicit consent
@@ -602,7 +632,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         legalBasis: 'RA 10173 Section 12(a) — Written Consent',
         consentScope: 'Members-only family tree display',
       },
-      officerToken
+      heritageOfficerToken
     );
     assert.equal(consent.status, 201);
 
@@ -623,7 +653,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         sourceType: 'Civil/Parish Registry',
         citation: 'Book IV, Folio 12, Entry 44',
       },
-      officerToken
+      heritageOfficerToken
     );
     assert.equal(src.status, 201);
 
@@ -637,7 +667,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         sourceId: src.data.id,
         sourceEvidence: 'Cited in Book IV, Folio 12.',
       },
-      officerToken
+      heritageOfficerToken
     );
     assert.equal(rel.status, 201);
 
@@ -669,7 +699,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         publish: true,
         changeSummary: 'Curated and released for verified members.',
       },
-      officerToken
+      heritageOfficerToken
     );
 
     const archAfter = await api<{ records: Array<{ id: string; versions: unknown[] }> }>(
@@ -771,7 +801,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         votingStart: '2027-04-01',
         votingEnd: '2027-04-02',
       },
-      officerToken
+      electionOfficerToken
     );
     assert.equal(elec.status, 201);
     assert.equal(elec.data.bindingElectronicBallotEnabled, false);
@@ -790,7 +820,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/elections/nominations/${nominationId}/verify`,
       { eligibilityStatus: 'VERIFIED', verificationNotes: 'Verified active Regular Member in good standing.' },
-      officerToken
+      electionOfficerToken
     );
     assert.equal(verNom.status, 200);
     assert.ok(verNom.data.candidateId);
@@ -800,7 +830,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/elections/${electionId}/freeze-eligibility`,
       {},
-      officerToken
+      electionOfficerToken
     );
     assert.equal(snap.status, 200);
     assert.equal(snap.data.eligibleCount, 1);
@@ -841,7 +871,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       '/api/finance/donations',
       { donorName: 'Synthetic Benefactor', amount: 15000, purpose: 'Heritage Archive Digitization' },
-      officerToken
+      financeOfficerToken
     );
     assert.equal(don.status, 201);
     assert.match(don.data.receiptNumber, /^PPLA-OR-\d{4}-\d{4}$/);
@@ -857,7 +887,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
         amount: 3500,
         supportingDocRef: 'INV-2027-0088',
       },
-      officerToken
+      financeOfficerToken
     );
     assert.equal(exp.status, 201);
     assert.equal(exp.data.status, 'PENDING_FIRST_APPROVAL');
@@ -868,7 +898,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/finance/expenses/${expenseId}/disburse`,
       { paymentMethod: 'MANUAL_CHECK_VOUCHER' },
-      officerToken
+      financeOfficerToken
     );
     assert.equal(earlyDisb.status, 403);
 
@@ -877,7 +907,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/finance/expenses/${expenseId}/approve`,
       { decision: 'APPROVED', remarks: 'Attempting self approval' },
-      officerToken
+      financeOfficerToken
     );
     assert.equal(selfApp.status, 403);
 
@@ -915,7 +945,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/finance/expenses/${expenseId}/disburse`,
       { paymentMethod: 'LIVE_AUTOMATED_TRANSFER' },
-      officerToken
+      financeOfficerToken
     );
     assert.equal(liveBlocked.status, 409);
 
@@ -924,7 +954,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/finance/expenses/${expenseId}/disburse`,
       { paymentMethod: 'MANUAL_CHECK_VOUCHER' },
-      officerToken
+      financeOfficerToken
     );
     assert.equal(voucher.status, 201);
     assert.match(voucher.data.voucherNumber, /^PPLA-CV-\d{4}-\d{4}$/);
@@ -932,7 +962,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     // Verify computed live financial statement totals (15,000 donation + 500 dues - 3,500 disbursed = 12,000 net)
     const fin = await api<{
       statement: { totalDonations: number; totalContributions: number; totalDisbursed: number; netFundBalance: number };
-    }>('GET', '/api/finance/summary', undefined, officerToken);
+    }>('GET', '/api/finance/summary', undefined, financeOfficerToken);
     assert.equal(fin.status, 200);
     assert.equal(fin.data.statement.totalDonations, 15000);
     assert.equal(fin.data.statement.totalContributions, 500);
@@ -1139,7 +1169,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
           'POST',
           '/api/finance/donations',
           { donorName: `Concurrent Donor ${i}`, amount: 100.1, purpose: 'Atomic Sequence Verification' },
-          officerToken
+          financeOfficerToken
         )
       )
     );
@@ -1156,7 +1186,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       '/api/finance/donations',
       { donorName: 'Idempotent Donor', amount: 0.2, purpose: 'Centavo Precision Check' },
-      officerToken,
+      financeOfficerToken,
       { 'Idempotency-Key': idemKey }
     );
     assert.equal(firstCall.status, 201);
@@ -1165,7 +1195,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       '/api/finance/donations',
       { donorName: 'Idempotent Donor', amount: 0.2, purpose: 'Centavo Precision Check' },
-      officerToken,
+      financeOfficerToken,
       { 'Idempotency-Key': idemKey }
     );
     assert.equal(replayCall.status, 201);
@@ -1177,13 +1207,13 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'GET',
       '/api/finance/summary',
       undefined,
-      officerToken
+      financeOfficerToken
     );
     assert.equal(fin.status, 200);
     assert.equal(fin.data.statement.totalDonations, 15500.7);
 
     // CSV financial statement export
-    const csvRes = await api<{ raw: string }>('GET', '/api/finance/export?format=csv', undefined, officerToken);
+    const csvRes = await api<{ raw: string }>('GET', '/api/finance/export?format=csv', undefined, financeOfficerToken);
     assert.equal(csvRes.status, 200);
     assert.ok(String(csvRes.data.raw || '').includes('Type,Reference,Party,Amount_PHP,Description_or_Method,Timestamp'));
     assert.ok(String(csvRes.data.raw || '').includes('SUMMARY,TOTAL_INCOME,,16000.70,,'));
@@ -1194,7 +1224,7 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       'POST',
       `/api/genealogy/consents/${livingAncestorId}/revoke`,
       { reason: 'Data subject withdrew living-person display consent' },
-      officerToken
+      heritageOfficerToken
     );
     assert.equal(revoke.status, 200);
     assert.equal(revoke.data.revoked, true);
