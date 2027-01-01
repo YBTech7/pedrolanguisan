@@ -11,7 +11,8 @@ RETURNS BOOLEAN
 LANGUAGE SQL
 STABLE
 SECURITY DEFINER
-AS $$
+SET search_path = public, pg_temp
+AS $
   SELECT EXISTS (
     SELECT 1
     FROM user_roles ur
