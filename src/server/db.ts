@@ -123,6 +123,7 @@ function initializeSchema(db: DatabaseSync) {
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       token_hash TEXT NOT NULL UNIQUE,
       ip_address TEXT,
+      user_agent TEXT,
       expires_at TEXT NOT NULL,
       revoked_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -1000,13 +1001,91 @@ function initializeSchema(db: DatabaseSync) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS institutional_sequences (
+      sequence_key TEXT PRIMARY KEY,
+      last_value INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS rate_limits (
+      bucket_key TEXT PRIMARY KEY,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      reset_at INTEGER NOT NULL,
+      locked_until INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL,
+      scope TEXT NOT NULL,
+      actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status_code INTEGER NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(idempotency_key, scope, actor_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS backup_artifacts (
+      id TEXT PRIMARY KEY,
+      backup_type TEXT NOT NULL CHECK (backup_type IN ('SANITIZED_JSON', 'ENCRYPTED_FULL_CUSTODIAN')),
+      sha256_checksum TEXT NOT NULL,
+      is_encrypted INTEGER NOT NULL DEFAULT 0,
+      encryption_alg TEXT,
+      integrity_status TEXT NOT NULL,
+      row_counts_json TEXT NOT NULL,
+      payload_text TEXT NOT NULL,
+      created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_verified_at TEXT,
+      last_verify_result TEXT
+    );
+
     CREATE INDEX IF NOT EXISTS idx_membership_apps_status ON membership_applications(status);
     CREATE INDEX IF NOT EXISTS idx_members_status ON members(status);
     CREATE INDEX IF NOT EXISTS idx_ancestors_branch ON ancestors(branch_id);
     CREATE INDEX IF NOT EXISTS idx_heritage_classification ON heritage_records(classification, is_published);
     CREATE INDEX IF NOT EXISTS idx_expenses_status ON expenses(status);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at);
+    CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
+    CREATE INDEX IF NOT EXISTS idx_mfa_recovery_user ON mfa_recovery_codes(user_id);
   `);
+
+  // Safe idempotent column upgrades for pre-existing local SQLite databases
+  const safeAlter = (sql: string) => {
+    try {
+      db.exec(sql);
+    } catch {
+      // Column already exists
+    }
+  };
+  safeAlter(`ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0`);
+  safeAlter(`ALTER TABLE users ADD COLUMN locked_until TEXT`);
+  safeAlter(`ALTER TABLE sessions ADD COLUMN user_agent TEXT`);
+  safeAlter(`ALTER TABLE email_logs ADD COLUMN dedupe_key TEXT`);
+  safeAlter(`ALTER TABLE email_logs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1`);
+  safeAlter(`CREATE INDEX IF NOT EXISTS idx_email_logs_dedupe ON email_logs(dedupe_key)`);
+
+  // Track reconciled schema migrations
+  const insertMig = db.prepare(
+    `INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (?, ?)`
+  );
+  insertMig.run('001', '001_initial_schema.sql');
+  insertMig.run('002', '002_rls_policies.sql');
+  insertMig.run('003', '003_security_atomicity_and_sequences.sql');
 }
 
 function seedReferenceCatalogs(db: DatabaseSync) {
@@ -1061,9 +1140,11 @@ function seedReferenceCatalogs(db: DatabaseSync) {
     { code: 'content:publish', domain: 'administration', description: 'Publish official announcements, news, publications, and events' },
     { code: 'compliance:manage', domain: 'administration', description: 'Manage SEC/RA 11232 and RA 10173 compliance records and living-person consents' },
     { code: 'ethics:view_confidential', domain: 'administration', description: 'Access confidential ethics and mediation records' },
-    { code: 'system:configure', domain: 'administration', description: 'Configure system settings, integrations, backups, and technical maintenance' },
+    { code: 'system:configure', domain: 'administration', description: 'Configure system settings, integrations, and technical maintenance' },
     { code: 'system:assign_roles', domain: 'administration', description: 'Assign institutional roles per documented Board/officer appointments' },
     { code: 'audit:view', domain: 'administration', description: 'Read institutional audit logs and security events' },
+    { code: 'backup:export_sanitized', domain: 'administration', description: 'Export RA 10173 privacy-sanitized institutional snapshot' },
+    { code: 'backup:export_encrypted_full', domain: 'administration', description: 'Create and verify AES-256-GCM encrypted full custodian recovery backup' },
   ];
 
   const insertPerm = db.prepare(
@@ -1084,7 +1165,8 @@ function seedReferenceCatalogs(db: DatabaseSync) {
       'membership:review', 'membership:decide', 'membership:view_private_pii', 'membership:directory_view',
       'governance:manage_board', 'governance:vote_resolution', 'committee:manage',
       'finance:approve_disbursement', 'finance:audit_view', 'community:manage',
-      'content:publish', 'compliance:manage', 'system:assign_roles', 'audit:view'
+      'content:publish', 'compliance:manage', 'system:assign_roles', 'audit:view',
+      'backup:export_sanitized', 'backup:export_encrypted_full'
     ],
     VICE_PRESIDENT: [
       'membership:review', 'membership:decide', 'membership:directory_view',
@@ -1102,12 +1184,15 @@ function seedReferenceCatalogs(db: DatabaseSync) {
     TREASURER: [
       'finance:record', 'finance:approve_disbursement', 'finance:audit_view', 'membership:directory_view', 'compliance:manage'
     ],
-    AUDIT_COMMITTEE: ['finance:audit_view', 'audit:view', 'committee:manage', 'compliance:manage'],
+    AUDIT_COMMITTEE: ['finance:audit_view', 'audit:view', 'committee:manage', 'compliance:manage', 'backup:export_sanitized'],
     ELECTION_COMMITTEE: ['election:administer', 'committee:manage', 'audit:view'],
     ETHICS_COMMITTEE: ['ethics:view_confidential', 'committee:manage'],
     MED_CON_COMMITTEE: ['ethics:view_confidential', 'committee:manage'],
     HERITAGE_OFFICER: ['genealogy:contribute', 'genealogy:verify', 'heritage:submit', 'heritage:publish', 'committee:manage'],
-    DATA_PROTECTION_OFFICER: ['membership:view_private_pii', 'compliance:manage', 'audit:view', 'genealogy:verify'],
+    DATA_PROTECTION_OFFICER: [
+      'membership:view_private_pii', 'compliance:manage', 'audit:view', 'genealogy:verify',
+      'backup:export_sanitized', 'backup:export_encrypted_full'
+    ],
     // CRITICAL SEPARATION (Part 11):
     // System Administrator NEVER automatically receives:
     // - election:cast_vote
@@ -1115,6 +1200,7 @@ function seedReferenceCatalogs(db: DatabaseSync) {
     // - governance:vote_resolution / membership:decide
     // - ethics:view_confidential
     // - membership:view_private_pii
+    // - backup:export_sanitized / backup:export_encrypted_full
     SYSTEM_ADMINISTRATOR: ['system:configure', 'system:assign_roles', 'audit:view', 'content:publish'],
   };
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Users,
   GitBranch,
@@ -12,19 +12,32 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import { apiRequest, setSessionToken } from './lib/api.ts';
+import { apiRequest, setSessionToken, setUnauthorizedHandler } from './lib/api.ts';
 import type { AuthUser } from './shared/types.ts';
 import { PublicSite, type PublicData, type PublicPageId } from './pages/PublicSite.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { PPLA_ASSETS, PPLA_MOTTO } from './lib/assets.ts';
 import { PplaEmblem } from './components/BrandElements.tsx';
 import { TribalPatternBackground } from './components/heritage/HeritageDesignSystem.tsx';
-import { MembershipPortal } from './portals/MembershipPortal.tsx';
-import { GenealogyHeritagePortal } from './portals/GenealogyHeritagePortal.tsx';
-import { GovernanceElectionsPortal } from './portals/GovernanceElectionsPortal.tsx';
-import { FinancePortal } from './portals/FinancePortal.tsx';
-import { CommunityPortal } from './portals/CommunityPortal.tsx';
-import { ExecutiveAdminPortal } from './portals/ExecutiveAdminPortal.tsx';
+
+const MembershipPortal = lazy(() =>
+  import('./portals/MembershipPortal.tsx').then((m) => ({ default: m.MembershipPortal }))
+);
+const GenealogyHeritagePortal = lazy(() =>
+  import('./portals/GenealogyHeritagePortal.tsx').then((m) => ({ default: m.GenealogyHeritagePortal }))
+);
+const GovernanceElectionsPortal = lazy(() =>
+  import('./portals/GovernanceElectionsPortal.tsx').then((m) => ({ default: m.GovernanceElectionsPortal }))
+);
+const FinancePortal = lazy(() =>
+  import('./portals/FinancePortal.tsx').then((m) => ({ default: m.FinancePortal }))
+);
+const CommunityPortal = lazy(() =>
+  import('./portals/CommunityPortal.tsx').then((m) => ({ default: m.CommunityPortal }))
+);
+const ExecutiveAdminPortal = lazy(() =>
+  import('./portals/ExecutiveAdminPortal.tsx').then((m) => ({ default: m.ExecutiveAdminPortal }))
+);
 
 type PortalSection = 'membership' | 'genealogy' | 'governance' | 'finance' | 'community' | 'admin';
 
@@ -107,6 +120,14 @@ export default function App() {
 
   useEffect(() => {
     fetchPublicOverview();
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setNotifications([]);
+      setMode('public');
+      setAuthModalMode('login');
+      setAuthModalOpen(true);
+    });
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   const handleOpenAuth = (m: 'login' | 'register' | 'bootstrap' = 'login') => {
@@ -354,12 +375,20 @@ export default function App() {
             </div>
 
             <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-              {portalSection === 'membership' && <MembershipPortal user={user} onRefreshUser={refreshUser} />}
-              {portalSection === 'genealogy' && <GenealogyHeritagePortal user={user} />}
-              {portalSection === 'governance' && <GovernanceElectionsPortal user={user} />}
-              {portalSection === 'finance' && <FinancePortal user={user} />}
-              {portalSection === 'community' && <CommunityPortal user={user} />}
-              {portalSection === 'admin' && <ExecutiveAdminPortal user={user} onRefreshPublic={fetchPublicOverview} />}
+              <Suspense
+                fallback={
+                  <div className="p-8 bg-white border border-[#C6A15B]/40 text-xs text-[#79533C]">
+                    Loading PPLA institutional workspace...
+                  </div>
+                }
+              >
+                {portalSection === 'membership' && <MembershipPortal user={user} onRefreshUser={refreshUser} />}
+                {portalSection === 'genealogy' && <GenealogyHeritagePortal user={user} />}
+                {portalSection === 'governance' && <GovernanceElectionsPortal user={user} />}
+                {portalSection === 'finance' && <FinancePortal user={user} />}
+                {portalSection === 'community' && <CommunityPortal user={user} />}
+                {portalSection === 'admin' && <ExecutiveAdminPortal user={user} onRefreshPublic={fetchPublicOverview} />}
+              </Suspense>
             </main>
           </div>
         </div>

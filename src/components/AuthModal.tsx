@@ -39,7 +39,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [verifyCode, setVerifyCode] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [pendingUser, setPendingUser] = useState<AuthUser | null>(null);
+  const [needsVerifySwitch, setNeedsVerifySwitch] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -68,15 +68,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setNeedsVerifySwitch(false);
     setBusy(true);
     try {
+      const trimmedCode = totpCode.trim();
+      const isRecoveryCode = trimmedCode.toUpperCase().startsWith('PPLA-');
       const res = await apiRequest<{ token?: string; user?: AuthUser; mfaRequired?: boolean; message?: string }>(
         '/auth/login',
-        { method: 'POST', body: { email, password, totpCode: mfaPrompt ? totpCode : undefined } }
+        {
+          method: 'POST',
+          body: {
+            email,
+            password,
+            totpCode: mfaPrompt && !isRecoveryCode ? trimmedCode : undefined,
+            recoveryCode: mfaPrompt && isRecoveryCode ? trimmedCode : undefined,
+          },
+        }
       );
       if (res.mfaRequired) {
         setMfaPrompt(true);
-        setNotice(res.message || 'Enter your 6-digit authenticator code.');
+        setNotice(res.message || 'Enter your 6-digit authenticator code or a single-use recovery code.');
       } else if (res.token && res.user) {
         setSessionToken(res.token);
         onAuthenticated(res.user);
@@ -84,6 +95,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
     } catch (err: any) {
       setError(err.message || 'Sign in failed.');
+      if (err.code === 'EMAIL_VERIFICATION_REQUIRED') {
+        setNeedsVerifySwitch(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -95,7 +109,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setBusy(true);
     try {
       const res = await apiRequest<{
-        token: string;
+        verificationRequired: boolean;
         user: AuthUser;
         verificationCodePreview?: string;
       }>('/auth/register', {
@@ -112,19 +126,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           privacyConsent,
         },
       });
-      setSessionToken(res.token);
-      setPendingUser(res.user);
       if (res.verificationCodePreview) {
         setVerifyCode(res.verificationCodePreview);
         setNotice(
-          'Account created. External email delivery (Resend) is not yet configured in environment secrets; your verification code has been pre-populated below so you can verify your email.'
+          'Account created. Verify your email below to activate your session. External email delivery (Resend) is not yet configured in environment secrets, so your verification code is pre-populated below.'
         );
       } else {
-        setNotice('Account created. Check your email inbox for your verification code.');
+        setNotice('Account created. Check your email inbox for your verification code to activate your session.');
       }
       setMode('verify');
     } catch (err: any) {
       setError(err.message || 'Registration failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!email.trim()) {
+      setError('Enter your registered email address first.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ message: string; verificationCodePreview?: string }>(
+        '/auth/resend-verification',
+        { method: 'POST', body: { email } }
+      );
+      setNotice(res.message);
+      if (res.verificationCodePreview) {
+        setVerifyCode(res.verificationCodePreview);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Unable to resend verification code.');
     } finally {
       setBusy(false);
     }
@@ -135,10 +170,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setError('');
     setBusy(true);
     try {
-      const res = await apiRequest<{ verified: boolean; user: AuthUser }>('/auth/verify-email', {
+      const res = await apiRequest<{ verified: boolean; token?: string; user: AuthUser }>('/auth/verify-email', {
         method: 'POST',
-        body: { code: verifyCode },
+        body: { code: verifyCode.trim() },
       });
+      if (res.token) {
+        setSessionToken(res.token);
+      }
       onAuthenticated(res.user);
       onClose();
     } catch (err: any) {
@@ -344,9 +382,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
               {mfaPrompt && (
                 <div>
-                  <label className="block text-xs font-medium text-[#5A1026] mb-1">6-Digit Authenticator MFA Code</label>
-                  <input required maxLength={6} value={totpCode} onChange={(e) => setTotpCode(e.target.value)} className="w-full px-3 py-2 text-sm font-mono tracking-widest bg-white border border-[#C6A15B]" placeholder="000000" />
+                  <label className="block text-xs font-medium text-[#5A1026] mb-1">
+                    6-Digit Authenticator Code or Recovery Code
+                  </label>
+                  <input
+                    required
+                    maxLength={24}
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono tracking-wider bg-white border border-[#C6A15B]"
+                    placeholder="000000 or PPLA-XXXX-XXXX"
+                  />
                 </div>
+              )}
+              {needsVerifySwitch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNeedsVerifySwitch(false);
+                    setError('');
+                    setMode('verify');
+                  }}
+                  className="w-full py-2 px-4 border border-[#C6A15B] bg-[#F2E8D5] text-[#390B19] text-xs font-medium"
+                >
+                  Enter or Resend Email Verification Code
+                </button>
               )}
               <button
                 type="submit"
@@ -425,6 +485,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <MailCheck className="w-4 h-4 text-[#C6A15B]" />
                 Verify Your Email Address
               </div>
+              <p className="text-xs text-[#79533C] leading-relaxed">
+                Email verification is required before your PPLA portal session is activated.
+              </p>
               <div>
                 <label className="block text-xs font-medium text-[#242020] mb-1">Verification Code</label>
                 <input required value={verifyCode} onChange={(e) => setVerifyCode(e.target.value)} className="w-full px-3 py-2 text-xs font-mono bg-white border border-[#79533C]/30" />
@@ -433,19 +496,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="flex-1 py-2.5 px-4 bg-[#5A1026] hover:bg-[#390B19] text-[#F2E8D5] text-sm font-medium transition-colors"
+                  className="flex-1 py-2.5 px-4 bg-[#5A1026] hover:bg-[#390B19] text-[#F2E8D5] text-sm font-medium transition-colors disabled:opacity-60"
                 >
-                  {busy ? 'Verifying...' : 'Confirm Email'}
+                  {busy ? 'Verifying...' : 'Confirm Email & Activate'}
                 </button>
-                {pendingUser && (
-                  <button
-                    type="button"
-                    onClick={() => { onAuthenticated(pendingUser); onClose(); }}
-                    className="py-2.5 px-4 border border-[#79533C]/30 text-xs text-[#242020] hover:bg-[#F2E8D5]"
-                  >
-                    Continue Later
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleResendVerification}
+                  className="py-2.5 px-4 border border-[#79533C]/30 text-xs text-[#242020] hover:bg-[#F2E8D5] disabled:opacity-60"
+                >
+                  Resend Code
+                </button>
               </div>
             </form>
           )}

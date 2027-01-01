@@ -3,9 +3,11 @@
 ## 1. Authentication & Session Protection
 
 - **Password Storage**: Passwords are salted with 16-byte random cryptographic salts and hashed using Node.js `crypto.scryptSync` (64-byte derived key), verified using constant-time `crypto.timingSafeEqual`.
-- **Multi-Factor Authentication (MFA)**: Built-in RFC 6238 TOTP (6-digit, 30-second window) available to all officers and members via `/api/auth/mfa/setup` and `/api/auth/mfa/enable`.
-- **Session Management**: 32-byte random Bearer tokens stored as SHA-256 hashes in the `sessions` table with 12-hour expiration. Client holds the token strictly in memory (`/src/lib/api.ts`) — never persisted to `localStorage` or `sessionStorage`. Logout and password reset immediately revoke active sessions.
-- **Rate Limiting & Headers**: Authentication, password recovery, bootstrap, and public contact routes enforce sliding-window rate limits. Responses include `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
+- **Verified-Email Access Gating**: Newly registered accounts do **not** receive an operational session until email verification succeeds via `/api/auth/verify-email`. Unverified sign-in attempts fail with `403 EMAIL_VERIFICATION_REQUIRED`, and `requireAuth` enforces verified status across all protected portal routes.
+- **Multi-Factor Authentication (MFA) & Recovery Codes**: Built-in RFC 6238 TOTP (6-digit, 30-second window) with secrets encrypted at rest using **AES-256-GCM** (`enc:v1:...`), plus 8 single-use hashed recovery codes (`mfa_recovery_codes`) generated on activation and consumed at most once.
+- **Session Management & Rotation**: 32-byte random Bearer tokens stored as HMAC-SHA256 hashes in the `sessions` table (with IP and User-Agent audit metadata) and 12-hour expiration. Client holds the token strictly in memory (`/src/lib/api.ts`) — never persisted to `localStorage` or `sessionStorage`. Sessions rotate automatically on MFA activation and revoke immediately on logout, password reset, or administrative account deactivation.
+- **DB-Backed Rate Limiting, Brute-Force Lockout & Security Headers**: Authentication, password recovery, bootstrap, and public contact routes enforce database-backed sliding-window rate limits (`rate_limits` with automatic expired-row pruning) plus 5-attempt brute-force account lockout (`423 ACCOUNT_LOCKED`, 15 minutes). Responses include CSP, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, production HTTPS HSTS, and strict `PPLA_ALLOWED_ORIGINS` CORS enforcement.
+- **Atomic One-Time Institutional Bootstrap**: `POST /api/auth/bootstrap` executes inside a `BEGIN IMMEDIATE` transaction and permanently locks (`403`) once any user account exists.
 
 ---
 
@@ -15,8 +17,8 @@ Every protected API route enforces server-side permission checks via `requirePer
 
 - **17 Institutional Roles**: `PUBLIC_VISITOR`, `APPLICANT`, `REGULAR_MEMBER`, `HONORARY_MEMBER`, `YOUTH_PARTICIPANT`, `PRESIDENT`, `VICE_PRESIDENT`, `TRUSTEE`, `SECRETARY`, `TREASURER`, `AUDIT_COMMITTEE`, `ELECTION_COMMITTEE`, `ETHICS_COMMITTEE`, `MED_CON_COMMITTEE`, `COMMITTEE_OFFICER`, `HERITAGE_OFFICER`, `DATA_PROTECTION_OFFICER`, `SYSTEM_ADMINISTRATOR` (with `PUBLIC_VISITOR` as unauthenticated baseline plus 17 persisted DB roles).
 - **Technical vs. Governance Boundary**:
-  - `SYSTEM_ADMINISTRATOR` has **zero** access to `membership:view_private_pii`, `membership:decide`, `finance:record`, `finance:approve_disbursement`, `finance:audit_view`, `governance:vote_resolution`, or `election:cast_vote`.
-  - Pure `SYSTEM_ADMINISTRATOR` accounts are strictly blocked (`403`) from self-assigning governance or voting roles; every attempt is logged to `security_events` (`SYSADMIN_SELF_ESCALATION_BLOCKED`).
+  - `SYSTEM_ADMINISTRATOR` has **zero** access to `membership:view_private_pii`, `membership:decide`, `finance:record`, `finance:approve_disbursement`, `finance:audit_view`, `governance:vote_resolution`, `election:cast_vote`, `backup:export_sanitized`, or `backup:export_encrypted_full`.
+  - Pure `SYSTEM_ADMINISTRATOR` accounts (without `PRESIDENT` authority) are strictly blocked (`403`) from granting restricted governance, financial, election, ethics, DPO, or voting roles to **themselves OR any third-party account**; attempts are logged to `security_events` (`SYSADMIN_SELF_ESCALATION_BLOCKED` / `SYSADMIN_PRIVILEGE_ESCALATION_BLOCKED`).
   - All role grants require a documented Board/institutional `appointmentReference`.
 
 ---
@@ -44,9 +46,10 @@ Every protected API route enforces server-side permission checks via `requirePer
 
 ### Republic Act No. 10173 (Data Privacy Act of 2012)
 - Explicit consent capture recorded in `privacy_consents` on registration, membership application, and public inquiry.
-- Living individuals in the genealogy tree are automatically masked (`Living Descendant (Privacy Protected — RA 10173)`) for non-curators unless explicit living-person consent is documented in `living_person_consents`.
+- Living individuals in the genealogy tree are automatically masked (`Living Descendant (Privacy Protected — RA 10173)`) for non-curators unless explicit living-person consent is documented in `living_person_consents`; consent can be withdrawn at any time via `POST /api/genealogy/consents/:ancestorId/revoke`, immediately restoring privacy shielding.
 - Member directory displays only members who explicitly opt into `directory_consent` (full registry restricted to `membership:view_private_pii`).
 - Heritage archive items never auto-publish and enforce `PUBLIC | MEMBERS_ONLY | CONFIDENTIAL` classifications.
+- **Privacy-Separated Institutional Backups**: Sanitized backup exports (`backup:export_sanitized` — President, DPO, Audit Committee) mask unconsented living ancestors and exclude `CONFIDENTIAL`/unpublished heritage records. Full custodian backups (`backup:export_encrypted_full` — President & DPO only) fail closed (`503`) unless `PPLA_BACKUP_ENCRYPTION_KEY` is set, encrypt payloads with **AES-256-GCM**, store SHA-256 integrity checksums in `backup_artifacts`, and support isolated `:memory:` restore verification via `POST /api/admin/backup/:id/verify-restore`.
 
 ### Republic Act No. 11232 (Revised Corporation Code of the Philippines)
 - Platform explicitly discloses `PRE_INCORPORATION_PENDING_VERIFICATION` until an official SEC Certificate of Incorporation is verified and recorded.

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck, FileText, CreditCard, Users, CheckCircle2, AlertCircle } from 'lucide-react';
-import { apiRequest, formatDate, formatPhp } from '../lib/api.ts';
+import { apiRequest, formatDate, formatPhp, setSessionToken } from '../lib/api.ts';
 import type { AuthUser, MembershipCategory } from '../shared/types.ts';
 import { InlineMeta, PplaEmblem, StatusLabel } from '../components/BrandElements.tsx';
 
@@ -54,6 +54,8 @@ export const MembershipPortal: React.FC<MembershipPortalProps> = ({ user, onRefr
   const [directoryConsent, setDirectoryConsent] = useState(false);
   const [mfaSecret, setMfaSecret] = useState('');
   const [mfaCode, setMfaCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [regenTotpCode, setRegenTotpCode] = useState('');
 
   const canReview = user.permissions.includes('membership:review');
   const canDecide = user.permissions.includes('membership:decide');
@@ -289,11 +291,36 @@ export const MembershipPortal: React.FC<MembershipPortalProps> = ({ user, onRefr
     e.preventDefault();
     setError('');
     try {
-      await apiRequest('/auth/mfa/enable', { method: 'POST', body: { code: mfaCode } });
-      setNotice('Multi-Factor Authentication (TOTP) is now active on your institutional account.');
+      const res = await apiRequest<{ mfaEnabled: boolean; token?: string; recoveryCodes?: string[] }>('/auth/mfa/enable', {
+        method: 'POST',
+        body: { code: mfaCode },
+      });
+      if (res.token) {
+        setSessionToken(res.token);
+      }
+      if (res.recoveryCodes?.length) {
+        setRecoveryCodes(res.recoveryCodes);
+      }
+      setNotice('Multi-Factor Authentication (TOTP) is now active. Store your single-use recovery codes securely — they will only be shown once.');
       setMfaSecret('');
       setMfaCode('');
       onRefreshUser();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleRegenerateRecoveryCodes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const res = await apiRequest<{ recoveryCodes: string[] }>('/auth/mfa/recovery-codes/regenerate', {
+        method: 'POST',
+        body: { code: regenTotpCode },
+      });
+      setRecoveryCodes(res.recoveryCodes || []);
+      setRegenTotpCode('');
+      setNotice('New single-use MFA recovery codes generated. Previous unused codes have been revoked.');
     } catch (err: any) {
       setError(err.message);
     }
@@ -805,6 +832,43 @@ export const MembershipPortal: React.FC<MembershipPortalProps> = ({ user, onRefr
                 <button type="submit" className="px-4 py-2 bg-[#166534] text-white text-xs font-medium">
                   Verify &amp; Activate MFA
                 </button>
+              </form>
+            )}
+            {recoveryCodes.length > 0 && (
+              <div className="p-4 bg-[#FAF6EE] border border-[#C6A15B] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#5A1026]">Single-Use MFA Recovery Codes (Save Now)</span>
+                  <button
+                    type="button"
+                    onClick={() => setRecoveryCodes([])}
+                    className="text-[11px] text-[#79533C] hover:text-[#390B19]"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] text-[#390B19]">
+                  {recoveryCodes.map((code) => (
+                    <div key={code} className="px-2 py-1 bg-white border border-[#79533C]/20">{code}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {user.mfaEnabled && (
+              <form onSubmit={handleRegenerateRecoveryCodes} className="space-y-2.5 pt-3 border-t border-[#79533C]/15">
+                <div className="text-[11px] font-medium text-[#79533C]">Regenerate Single-Use Recovery Codes</div>
+                <div className="flex gap-2">
+                  <input
+                    required
+                    maxLength={6}
+                    value={regenTotpCode}
+                    onChange={(e) => setRegenTotpCode(e.target.value)}
+                    placeholder="Current 6-digit TOTP code"
+                    className="flex-1 px-3 py-1.5 text-xs font-mono bg-[#FAF6EE] border border-[#79533C]/30"
+                  />
+                  <button type="submit" className="px-3 py-1.5 bg-[#5A1026] text-[#F2E8D5] text-xs font-medium whitespace-nowrap">
+                    Regenerate Codes
+                  </button>
+                </div>
               </form>
             )}
           </div>

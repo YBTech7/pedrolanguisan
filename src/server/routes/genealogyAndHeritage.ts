@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getDb, uuid } from '../db.ts';
+import { nextInstitutionalSequence, withTransaction } from '../database.ts';
 import {
   recordAuditLog,
   requireAuth,
@@ -94,7 +95,9 @@ genealogyAndHeritageRouter.get('/genealogy/tree', (req: AuthedRequest, res) => {
       (r) => visibleIds.has(String(r.ancestor_id)) && visibleIds.has(String(r.related_ancestor_id))
     );
 
-    const sources = db.prepare(`SELECT * FROM genealogical_sources ORDER BY created_at DESC`).all();
+    const sources = isMember
+      ? db.prepare(`SELECT * FROM genealogical_sources ORDER BY created_at DESC`).all()
+      : [];
     const verifications = isCurator
       ? db
           .prepare(
@@ -362,6 +365,47 @@ genealogyAndHeritageRouter.post(
   }
 );
 
+// RA 10173 Right to Withdraw Consent — immediately restores living-person privacy shielding
+genealogyAndHeritageRouter.post(
+  '/genealogy/consents/:ancestorId/revoke',
+  requireAuth,
+  requirePermission('genealogy:verify', 'compliance:manage'),
+  (req: AuthedRequest, res) => {
+    try {
+      const ancestorId = sanitizeText(req.params.ancestorId, 80);
+      const reason = sanitizeText(req.body?.reason, 500) || 'Living-person consent withdrawn under RA 10173';
+      const db = getDb();
+      const exists = db.prepare(`SELECT id FROM ancestors WHERE id = ?`).get(ancestorId);
+      if (!exists) {
+        res.status(404).json({ error: 'Ancestor record not found.' });
+        return;
+      }
+      const info = withTransaction(() => {
+        const resUpdate = db
+          .prepare(
+            `UPDATE living_person_consents
+             SET revoked_at = datetime('now'), consent_granted = 0
+             WHERE ancestor_id = ? AND revoked_at IS NULL`
+          )
+          .run(ancestorId);
+        recordAuditLog(
+          req.authUser!.id,
+          req.authUser!.email,
+          'LIVING_PERSON_CONSENT_REVOKED',
+          'living_person_consents',
+          ancestorId,
+          reason,
+          req.ip || null
+        );
+        return resUpdate;
+      });
+      res.json({ revoked: true, revokedCount: info.changes });
+    } catch {
+      res.status(500).json({ error: 'Unable to revoke living-person consent.' });
+    }
+  }
+);
+
 // ----------------------------------------------------------------------------
 // HERITAGE ARCHIVE (Strict classification + non-auto-publish curation)
 // ----------------------------------------------------------------------------
@@ -438,38 +482,41 @@ genealogyAndHeritageRouter.post(
       }
 
       const db = getDb();
-      const id = uuid();
-      const count = (db.prepare(`SELECT COUNT(*) AS cnt FROM heritage_records`).get() as { cnt: number }).cnt + 1;
-      const accessionNumber = `PPLA-ARC-${new Date().getFullYear()}-${String(count).padStart(4, '0')}`;
+      const { id, accessionNumber } = withTransaction(() => {
+        const recId = uuid();
+        const year = new Date().getFullYear();
+        const accNum = nextInstitutionalSequence(`archive:${year}`, `PPLA-ARC-${year}`, 4);
 
-      // Rule 6: Never auto-publish uploaded archival items
-      db.prepare(
-        `INSERT INTO heritage_records (
-          id, accession_number, category_id, title, record_type, summary,
-          historical_period, source_citation, classification, verification_status, is_published, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNVERIFIED', 0, ?)`
-      ).run(id, accessionNumber, categoryId, title, recordType, summary, historicalPeriod, sourceCitation, classification, req.authUser!.id);
+        // Rule 6: Never auto-publish uploaded archival items
+        db.prepare(
+          `INSERT INTO heritage_records (
+            id, accession_number, category_id, title, record_type, summary,
+            historical_period, source_citation, classification, verification_status, is_published, created_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNVERIFIED', 0, ?)`
+        ).run(recId, accNum, categoryId, title, recordType, summary, historicalPeriod, sourceCitation, classification, req.authUser!.id);
 
-      if (recordType === 'DOCUMENT' || recordType === 'MAP') {
-        db.prepare(`INSERT INTO historical_documents (id, record_id, document_date, transcription) VALUES (?, ?, ?, ?)`).run(
-          uuid(), id, historicalPeriod, detailText || summary
-        );
-      } else if (recordType === 'PHOTOGRAPH') {
-        db.prepare(`INSERT INTO photographs (id, record_id, captured_year, caption) VALUES (?, ?, ?, ?)`).run(
-          uuid(), id, historicalPeriod, detailText || summary
-        );
-      } else if (recordType === 'ORAL_HISTORY') {
-        db.prepare(`INSERT INTO oral_histories (id, record_id, narrator_name, transcript_excerpt) VALUES (?, ?, ?, ?)`).run(
-          uuid(), id, narratorName || 'Pending Narrator Verification', detailText || summary
-        );
-      }
+        if (recordType === 'DOCUMENT' || recordType === 'MAP') {
+          db.prepare(`INSERT INTO historical_documents (id, record_id, document_date, transcription) VALUES (?, ?, ?, ?)`).run(
+            uuid(), recId, historicalPeriod, detailText || summary
+          );
+        } else if (recordType === 'PHOTOGRAPH') {
+          db.prepare(`INSERT INTO photographs (id, record_id, captured_year, caption) VALUES (?, ?, ?, ?)`).run(
+            uuid(), recId, historicalPeriod, detailText || summary
+          );
+        } else if (recordType === 'ORAL_HISTORY') {
+          db.prepare(`INSERT INTO oral_histories (id, record_id, narrator_name, transcript_excerpt) VALUES (?, ?, ?, ?)`).run(
+            uuid(), recId, narratorName || 'Pending Narrator Verification', detailText || summary
+          );
+        }
 
-      db.prepare(
-        `INSERT INTO document_versions (id, record_id, version_number, change_summary, content_snapshot, created_by)
-         VALUES (?, ?, 1, 'Initial archival submission pending Heritage Officer curation', ?, ?)`
-      ).run(uuid(), id, summary, req.authUser!.id);
+        db.prepare(
+          `INSERT INTO document_versions (id, record_id, version_number, change_summary, content_snapshot, created_by)
+           VALUES (?, ?, 1, 'Initial archival submission pending Heritage Officer curation', ?, ?)`
+        ).run(uuid(), recId, summary, req.authUser!.id);
 
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'HERITAGE_RECORD_SUBMITTED', 'heritage_records', id, `${accessionNumber}: ${title}`, req.ip || null);
+        recordAuditLog(req.authUser!.id, req.authUser!.email, 'HERITAGE_RECORD_SUBMITTED', 'heritage_records', recId, `${accNum}: ${title}`, req.ip || null);
+        return { id: recId, accessionNumber: accNum };
+      });
       res.status(201).json({ id, accessionNumber, isPublished: false });
     } catch (err) {
       console.error('Submit heritage record error:', err);

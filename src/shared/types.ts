@@ -79,13 +79,47 @@ export interface InstitutionalSettings {
   binding_electronic_elections_enabled: string;
 }
 
+export type ServiceState = 'CONFIGURED' | 'CONNECTED' | 'OPERATIONAL' | 'FAILED' | 'NOT CONFIGURED';
+
 export interface IntegrationStatus {
   localSqliteActive: boolean;
+  databaseEngine: 'sqlite-local' | 'postgresql-configured';
+  databaseState: ServiceState;
   supabaseConfigured: boolean;
+  supabaseState: ServiceState;
   resendConfigured: boolean;
+  resendState: ServiceState;
   paymentGatewayConfigured: boolean;
+  paymentGatewayState: ServiceState;
+  backupEncryptionConfigured: boolean;
+  backupEncryptionState: ServiceState;
   adminPasscodeConfigured: boolean;
   bootstrapRequired: boolean;
   livePaymentsEnabled: boolean;
   bindingElectronicElectionsEnabled: boolean;
+}
+
+export interface DatabaseHealthStatus {
+  engine: 'sqlite-local' | 'postgresql-configured';
+  sqliteIntegrity: string;
+  postgresConfigured: boolean;
+  postgresConnected: boolean;
+  postgresError?: string | null;
+  appliedMigrations: Array<{ version: string; name: string; applied_at: string }>;
+  tableCounts: Record<string, number>;
+  checkedAt: string;
+}
+
+export interface BackupArtifactSummary {
+  id: string;
+  backup_type: 'SANITIZED_JSON' | 'ENCRYPTED_FULL_CUSTODIAN';
+  sha256_checksum: string;
+  is_encrypted: number;
+  encryption_alg: string | null;
+  integrity_status: string;
+  row_counts_json: string;
+  created_by: string | null;
+  created_at: string;
+  last_verified_at: string | null;
+  last_verify_result: string | null;
 }

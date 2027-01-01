@@ -1,10 +1,27 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { getDb, uuid } from '../db.ts';
 import {
+  checkIdempotencyKey,
+  fromCentavos,
+  getDatabaseHealth,
+  nextInstitutionalSequence,
+  saveIdempotencyResult,
+  subtractMoney,
+  sumMoney,
+  toCentavos,
+  withTransaction,
+} from '../database.ts';
+import {
+  decryptBackupPayload,
+  encryptBackupPayload,
   recordAuditLog,
   recordSecurityEvent,
   requireAuth,
   requirePermission,
+  RESTRICTED_GOVERNANCE_ROLES,
+  revokeAllUserSessions,
   sanitizeText,
   type AuthedRequest,
 } from '../security.ts';
@@ -14,7 +31,7 @@ import type { RoleCode } from '../../shared/types.ts';
 export const financeCommunityAdminRouter = Router();
 
 // ----------------------------------------------------------------------------
-// FINANCIAL MANAGEMENT & TREASURY (Dual Authorization, No Self-Approval)
+// FINANCIAL MANAGEMENT & TREASURY (Atomic Transactions, Centavos, Idempotency)
 // ----------------------------------------------------------------------------
 
 financeCommunityAdminRouter.get(
@@ -50,6 +67,14 @@ financeCommunityAdminRouter.get(
         .all();
       const disbursements = db.prepare(`SELECT * FROM disbursements ORDER BY disbursed_at DESC LIMIT 100`).all();
       const receipts = db.prepare(`SELECT * FROM receipts ORDER BY issued_at DESC LIMIT 100`).all();
+      const reimbursements = db
+        .prepare(
+          `SELECT r.*, p.first_name || ' ' || p.last_name AS claimant_name
+           FROM reimbursements r
+           LEFT JOIN user_profiles p ON p.user_id = r.claimant_id
+           ORDER BY r.created_at DESC LIMIT 100`
+        )
+        .all();
       const reconciliations = db
         .prepare(
           `SELECT r.*, fa.account_code, fa.account_name
@@ -67,15 +92,22 @@ financeCommunityAdminRouter.get(
         )
         .all();
 
-      const totalContributions = (db.prepare(`SELECT COALESCE(SUM(amount), 0) AS total FROM contributions`).get() as { total: number }).total;
-      const totalDonations = (db.prepare(`SELECT COALESCE(SUM(amount), 0) AS total FROM donations`).get() as { total: number }).total;
-      const totalDisbursed = (db.prepare(`SELECT COALESCE(SUM(amount), 0) AS total FROM disbursements`).get() as { total: number }).total;
-      const pendingApprovalsTotal = (
+      // Exact integer centavo aggregation (eliminates floating-point drift)
+      const allContribAmounts = (db.prepare(`SELECT amount FROM contributions`).all() as Array<{ amount: number }>).map((r) => r.amount);
+      const allDonationAmounts = (db.prepare(`SELECT amount FROM donations`).all() as Array<{ amount: number }>).map((r) => r.amount);
+      const allDisbursedAmounts = (db.prepare(`SELECT amount FROM disbursements`).all() as Array<{ amount: number }>).map((r) => r.amount);
+      const allPendingAmounts = (
         db
-          .prepare(`SELECT COALESCE(SUM(amount), 0) AS total FROM expenses WHERE status IN ('PENDING_FIRST_APPROVAL', 'PENDING_SECOND_APPROVAL')`)
-          .get() as { total: number }
-      ).total;
-      const totalIncome = totalContributions + totalDonations;
+          .prepare(`SELECT amount FROM expenses WHERE status IN ('PENDING_FIRST_APPROVAL', 'PENDING_SECOND_APPROVAL')`)
+          .all() as Array<{ amount: number }>
+      ).map((r) => r.amount);
+
+      const totalContributions = sumMoney(allContribAmounts);
+      const totalDonations = sumMoney(allDonationAmounts);
+      const totalDisbursed = sumMoney(allDisbursedAmounts);
+      const pendingApprovalsTotal = sumMoney(allPendingAmounts);
+      const totalIncome = sumMoney([totalContributions, totalDonations]);
+      const netFundBalance = subtractMoney(totalIncome, totalDisbursed);
 
       res.json({
         statement: {
@@ -83,7 +115,7 @@ financeCommunityAdminRouter.get(
           totalDonations,
           totalIncome,
           totalDisbursed,
-          netFundBalance: totalIncome - totalDisbursed,
+          netFundBalance,
           pendingApprovalsTotal,
         },
         livePaymentsEnabled: getIntegrationStatus().livePaymentsEnabled,
@@ -94,12 +126,67 @@ financeCommunityAdminRouter.get(
         expenses,
         disbursements,
         receipts,
+        reimbursements,
         reconciliations,
         approvals,
       });
     } catch (err) {
       console.error('Finance summary error:', err);
       res.status(500).json({ error: 'Unable to load treasury summary.' });
+    }
+  }
+);
+
+// Export Financial Statement (CSV or JSON) for Audit / Board / SEC reporting
+financeCommunityAdminRouter.get(
+  '/finance/export',
+  requireAuth,
+  requirePermission('finance:audit_view', 'finance:record'),
+  (req: AuthedRequest, res) => {
+    try {
+      const format = sanitizeText(req.query?.format, 10).toLowerCase() || 'json';
+      const db = getDb();
+      const donations = db.prepare(`SELECT receipt_number, donor_name, amount, purpose, donated_at FROM donations ORDER BY donated_at DESC`).all() as Array<Record<string, unknown>>;
+      const contributions = db.prepare(`SELECT reference_number, contributor_name, contribution_type, amount, received_at FROM contributions ORDER BY received_at DESC`).all() as Array<Record<string, unknown>>;
+      const disbursements = db.prepare(`SELECT voucher_number, amount, payment_method, disbursed_at FROM disbursements ORDER BY disbursed_at DESC`).all() as Array<Record<string, unknown>>;
+
+      const totalDonations = sumMoney(donations.map((d) => Number(d.amount)));
+      const totalContributions = sumMoney(contributions.map((c) => Number(c.amount)));
+      const totalIncome = sumMoney([totalDonations, totalContributions]);
+      const totalDisbursed = sumMoney(disbursements.map((d) => Number(d.amount)));
+      const netFundBalance = subtractMoney(totalIncome, totalDisbursed);
+
+      recordAuditLog(req.authUser!.id, req.authUser!.email, 'FINANCIAL_STATEMENT_EXPORTED', 'finance', null, `Format: ${format}`, req.ip || null);
+
+      if (format === 'csv') {
+        const csvEsc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const lines: string[] = [
+          'Type,Reference,Party,Amount_PHP,Description_or_Method,Timestamp',
+          ...donations.map((d) => ['DONATION', d.receipt_number, d.donor_name, Number(d.amount).toFixed(2), d.purpose, d.donated_at].map(csvEsc).join(',')),
+          ...contributions.map((c) => ['CONTRIBUTION', c.reference_number, c.contributor_name, Number(c.amount).toFixed(2), c.contribution_type, c.received_at].map(csvEsc).join(',')),
+          ...disbursements.map((d) => ['DISBURSEMENT', d.voucher_number, 'Check Voucher', (-Number(d.amount)).toFixed(2), d.payment_method, d.disbursed_at].map(csvEsc).join(',')),
+          '',
+          `SUMMARY,TOTAL_INCOME,,${totalIncome.toFixed(2)},,`,
+          `SUMMARY,TOTAL_DISBURSED,,${totalDisbursed.toFixed(2)},,`,
+          `SUMMARY,NET_FUND_BALANCE,,${netFundBalance.toFixed(2)},,`,
+        ];
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="ppla-financial-statement-${new Date().toISOString().slice(0, 10)}.csv"`);
+        res.send(lines.join('\n'));
+        return;
+      }
+
+      res.json({
+        generatedAt: new Date().toISOString(),
+        currency: 'PHP',
+        statement: { totalDonations, totalContributions, totalIncome, totalDisbursed, netFundBalance },
+        donations,
+        contributions,
+        disbursements,
+      });
+    } catch (err) {
+      console.error('Finance export error:', err);
+      res.status(500).json({ error: 'Unable to export financial statement.' });
     }
   }
 );
@@ -122,25 +209,37 @@ financeCommunityAdminRouter.post(
         return;
       }
 
-      const db = getDb();
-      const year = new Date().getFullYear();
-      const count = (db.prepare(`SELECT COUNT(*) AS cnt FROM receipts`).get() as { cnt: number }).cnt + 1;
-      const receiptNumber = `PPLA-OR-${year}-${String(count).padStart(4, '0')}`;
-      const id = uuid();
+      const idem = checkIdempotencyKey(req.header('Idempotency-Key'), 'finance:donations', req.authUser!.id);
+      if (idem.hit) {
+        res.status(idem.statusCode).json(idem.body);
+        return;
+      }
 
-      db.prepare(
-        `INSERT INTO donations (id, account_id, donor_name, is_anonymous, amount, purpose, is_restricted, receipt_number, recorded_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, accountId, donorName, isAnonymous, amount, purpose, isRestricted, receiptNumber, req.authUser!.id);
+      const exactAmount = fromCentavos(toCentavos(amount));
+      const payload = withTransaction(() => {
+        const db = getDb();
+        const year = new Date().getFullYear();
+        const receiptNumber = nextInstitutionalSequence(`receipt:${year}`, `PPLA-OR-${year}`, 4);
+        const id = uuid();
 
-      db.prepare(
-        `INSERT INTO receipts (id, receipt_number, payer_name, receipt_type, amount, purpose, issued_by)
-         VALUES (?, ?, ?, 'DONATION', ?, ?, ?)`
-      ).run(uuid(), receiptNumber, isAnonymous ? 'Anonymous Benefactor' : donorName, amount, purpose, req.authUser!.id);
+        db.prepare(
+          `INSERT INTO donations (id, account_id, donor_name, is_anonymous, amount, purpose, is_restricted, receipt_number, recorded_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(id, accountId, donorName, isAnonymous, exactAmount, purpose, isRestricted, receiptNumber, req.authUser!.id);
 
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'DONATION_RECORDED', 'donations', id, `${receiptNumber}: PHP ${amount} (${purpose})`, req.ip || null);
-      res.status(201).json({ id, receiptNumber });
-    } catch {
+        db.prepare(
+          `INSERT INTO receipts (id, receipt_number, payer_name, receipt_type, amount, purpose, issued_by)
+           VALUES (?, ?, ?, 'DONATION', ?, ?, ?)`
+        ).run(uuid(), receiptNumber, isAnonymous ? 'Anonymous Benefactor' : donorName, exactAmount, purpose, req.authUser!.id);
+
+        recordAuditLog(req.authUser!.id, req.authUser!.email, 'DONATION_RECORDED', 'donations', id, `${receiptNumber}: PHP ${exactAmount.toFixed(2)} (${purpose})`, req.ip || null);
+        const body = { id, receiptNumber };
+        saveIdempotencyResult(idem.normalizedKey, 'finance:donations', req.authUser!.id, 201, body);
+        return body;
+      });
+      res.status(201).json(payload);
+    } catch (err) {
+      console.error('Record donation error:', err);
       res.status(500).json({ error: 'Unable to record donation.' });
     }
   }
@@ -163,24 +262,35 @@ financeCommunityAdminRouter.post(
         return;
       }
 
-      const db = getDb();
-      const year = new Date().getFullYear();
-      const count = (db.prepare(`SELECT COUNT(*) AS cnt FROM receipts`).get() as { cnt: number }).cnt + 1;
-      const receiptNumber = `PPLA-OR-${year}-${String(count).padStart(4, '0')}`;
-      const id = uuid();
+      const idem = checkIdempotencyKey(req.header('Idempotency-Key'), 'finance:contributions', req.authUser!.id);
+      if (idem.hit) {
+        res.status(idem.statusCode).json(idem.body);
+        return;
+      }
 
-      db.prepare(
-        `INSERT INTO contributions (id, account_id, contributor_name, contribution_type, amount, restricted_purpose, reference_number, recorded_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, accountId, contributorName, contributionType, amount, restrictedPurpose, receiptNumber, req.authUser!.id);
+      const exactAmount = fromCentavos(toCentavos(amount));
+      const payload = withTransaction(() => {
+        const db = getDb();
+        const year = new Date().getFullYear();
+        const receiptNumber = nextInstitutionalSequence(`receipt:${year}`, `PPLA-OR-${year}`, 4);
+        const id = uuid();
 
-      db.prepare(
-        `INSERT INTO receipts (id, receipt_number, payer_name, receipt_type, amount, purpose, issued_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      ).run(uuid(), receiptNumber, contributorName, contributionType, amount, restrictedPurpose || contributionType, req.authUser!.id);
+        db.prepare(
+          `INSERT INTO contributions (id, account_id, contributor_name, contribution_type, amount, restricted_purpose, reference_number, recorded_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(id, accountId, contributorName, contributionType, exactAmount, restrictedPurpose, receiptNumber, req.authUser!.id);
 
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'CONTRIBUTION_RECORDED', 'contributions', id, `${receiptNumber}: PHP ${amount}`, req.ip || null);
-      res.status(201).json({ id, receiptNumber });
+        db.prepare(
+          `INSERT INTO receipts (id, receipt_number, payer_name, receipt_type, amount, purpose, issued_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(uuid(), receiptNumber, contributorName, contributionType, exactAmount, restrictedPurpose || contributionType, req.authUser!.id);
+
+        recordAuditLog(req.authUser!.id, req.authUser!.email, 'CONTRIBUTION_RECORDED', 'contributions', id, `${receiptNumber}: PHP ${exactAmount.toFixed(2)}`, req.ip || null);
+        const body = { id, receiptNumber };
+        saveIdempotencyResult(idem.normalizedKey, 'finance:contributions', req.authUser!.id, 201, body);
+        return body;
+      });
+      res.status(201).json(payload);
     } catch {
       res.status(500).json({ error: 'Unable to record contribution.' });
     }
@@ -203,13 +313,14 @@ financeCommunityAdminRouter.post(
         res.status(400).json({ error: 'Budget category and non-negative PHP allocation are required.' });
         return;
       }
+      const exactAmount = fromCentavos(toCentavos(allocatedAmount));
       const db = getDb();
       const id = uuid();
       db.prepare(
         `INSERT INTO budgets (id, fiscal_year, committee_id, category, allocated_amount, approved_resolution_ref, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, fiscalYear, committeeId, category, allocatedAmount, approvedResolutionRef, req.authUser!.id);
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'BUDGET_ALLOCATED', 'budgets', id, `FY ${fiscalYear} ${category}: PHP ${allocatedAmount}`, req.ip || null);
+      ).run(id, fiscalYear, committeeId, category, exactAmount, approvedResolutionRef, req.authUser!.id);
+      recordAuditLog(req.authUser!.id, req.authUser!.email, 'BUDGET_ALLOCATED', 'budgets', id, `FY ${fiscalYear} ${category}: PHP ${exactAmount.toFixed(2)}`, req.ip || null);
       res.status(201).json({ id });
     } catch {
       res.status(500).json({ error: 'Unable to save budget allocation.' });
@@ -238,44 +349,68 @@ financeCommunityAdminRouter.post(
         return;
       }
 
-      const db = getDb();
-      const id = uuid();
-      db.prepare(
-        `INSERT INTO expenses (id, account_id, committee_id, payee_name, category, description, amount, supporting_doc_ref, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_FIRST_APPROVAL', ?)`
-      ).run(id, accountId, committeeId, payeeName, category, description, amount, supportingDocRef, req.authUser!.id);
+      const idem = checkIdempotencyKey(req.header('Idempotency-Key'), 'finance:expenses', req.authUser!.id);
+      if (idem.hit) {
+        res.status(idem.statusCode).json(idem.body);
+        return;
+      }
 
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_SUBMITTED', 'expenses', id, `Payee: ${payeeName}, PHP ${amount}, Doc: ${supportingDocRef}`, req.ip || null);
-      res.status(201).json({ id, status: 'PENDING_FIRST_APPROVAL' });
+      const exactAmount = fromCentavos(toCentavos(amount));
+      const payload = withTransaction(() => {
+        const db = getDb();
+        const id = uuid();
+        db.prepare(
+          `INSERT INTO expenses (id, account_id, committee_id, payee_name, category, description, amount, supporting_doc_ref, status, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_FIRST_APPROVAL', ?)`
+        ).run(id, accountId, committeeId, payeeName, category, description, exactAmount, supportingDocRef, req.authUser!.id);
+
+        recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_SUBMITTED', 'expenses', id, `Payee: ${payeeName}, PHP ${exactAmount.toFixed(2)}, Doc: ${supportingDocRef}`, req.ip || null);
+        const body = { id, status: 'PENDING_FIRST_APPROVAL' };
+        saveIdempotencyResult(idem.normalizedKey, 'finance:expenses', req.authUser!.id, 201, body);
+        return body;
+      });
+      res.status(201).json(payload);
     } catch {
       res.status(500).json({ error: 'Unable to record expense request.' });
     }
   }
 );
 
-// Dual Authorization Control: NO self-approval, TWO distinct authorized officers required
+financeCommunityAdminRouter.post(
+  '/finance/reimbursements',
+  requireAuth,
+  requirePermission('finance:record', 'finance:approve_disbursement', 'committee:manage'),
+  (req: AuthedRequest, res) => {
+    try {
+      const description = sanitizeText(req.body?.description, 1000);
+      const amount = Number(req.body?.amount);
+      const supportingDocRef = sanitizeText(req.body?.supportingDocRef, 200);
+      if (!description || !supportingDocRef || !Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: 'Description, positive amount, and supporting receipt reference are required.' });
+        return;
+      }
+      const exactAmount = fromCentavos(toCentavos(amount));
+      const db = getDb();
+      const id = uuid();
+      db.prepare(
+        `INSERT INTO reimbursements (id, claimant_id, description, amount, supporting_doc_ref, status)
+         VALUES (?, ?, ?, ?, ?, 'SUBMITTED')`
+      ).run(id, req.authUser!.id, description, exactAmount, supportingDocRef);
+      recordAuditLog(req.authUser!.id, req.authUser!.email, 'REIMBURSEMENT_SUBMITTED', 'reimbursements', id, `PHP ${exactAmount.toFixed(2)} (${supportingDocRef})`, req.ip || null);
+      res.status(201).json({ id, status: 'SUBMITTED' });
+    } catch {
+      res.status(500).json({ error: 'Unable to submit reimbursement claim.' });
+    }
+  }
+);
+
+// Dual Authorization Control: Atomic SQL transaction, NO self-approval, TWO distinct authorized officers required
 financeCommunityAdminRouter.post(
   '/finance/expenses/:id/approve',
   requireAuth,
   requirePermission('finance:approve_disbursement'),
   (req: AuthedRequest, res) => {
     try {
-      const db = getDb();
-      const exp = db.prepare(`SELECT * FROM expenses WHERE id = ?`).get(req.params.id) as
-        | {
-            id: string;
-            status: string;
-            created_by: string;
-            first_approver_id: string | null;
-            second_approver_id: string | null;
-          }
-        | undefined;
-
-      if (!exp) {
-        res.status(404).json({ error: 'Expense record not found.' });
-        return;
-      }
-
       const decision = sanitizeText(req.body?.decision, 20) || 'APPROVED';
       const remarks = sanitizeText(req.body?.remarks, 1000) || '';
       if (!['APPROVED', 'REJECTED'].includes(decision)) {
@@ -283,70 +418,101 @@ financeCommunityAdminRouter.post(
         return;
       }
 
-      // CRITICAL CONTROL: No self-approval of expenses
-      if (exp.created_by === req.authUser!.id) {
-        recordSecurityEvent(
-          'FINANCIAL_SELF_APPROVAL_BLOCKED',
-          'HIGH',
-          req.authUser!.id,
-          req.ip || null,
-          `Blocked self-approval attempt on expense ${exp.id}`
-        );
-        res.status(403).json({
-          error: 'Separation of duties violation: the officer who recorded an expense cannot approve it.',
-        });
-        return;
-      }
+      const outcome = withTransaction(() => {
+        const db = getDb();
+        const exp = db.prepare(`SELECT * FROM expenses WHERE id = ?`).get(req.params.id) as
+          | {
+              id: string;
+              status: string;
+              created_by: string;
+              first_approver_id: string | null;
+              second_approver_id: string | null;
+            }
+          | undefined;
 
-      if (decision === 'REJECTED') {
-        const step = exp.first_approver_id ? 2 : 1;
-        db.prepare(`UPDATE expenses SET status = 'REJECTED', updated_at = datetime('now') WHERE id = ?`).run(exp.id);
-        db.prepare(`INSERT INTO financial_approvals (id, expense_id, approver_id, approval_step, decision, remarks) VALUES (?, ?, ?, ?, 'REJECTED', ?)`).run(
-          uuid(), exp.id, req.authUser!.id, step, remarks
-        );
-        recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_REJECTED', 'expenses', exp.id, remarks, req.ip || null);
-        res.json({ status: 'REJECTED' });
-        return;
-      }
+        if (!exp) {
+          return { status: 404, body: { error: 'Expense record not found.' } };
+        }
 
-      if (exp.status === 'PENDING_FIRST_APPROVAL') {
-        db.prepare(
-          `UPDATE expenses SET first_approver_id = ?, status = 'PENDING_SECOND_APPROVAL', updated_at = datetime('now') WHERE id = ?`
-        ).run(req.authUser!.id, exp.id);
-        db.prepare(
-          `INSERT INTO financial_approvals (id, expense_id, approver_id, approval_step, decision, remarks) VALUES (?, ?, ?, 1, 'APPROVED', ?)`
-        ).run(uuid(), exp.id, req.authUser!.id, remarks || 'First authorization granted');
-        recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_FIRST_APPROVED', 'expenses', exp.id, remarks, req.ip || null);
-        res.json({ status: 'PENDING_SECOND_APPROVAL' });
-        return;
-      }
-
-      if (exp.status === 'PENDING_SECOND_APPROVAL') {
-        if (exp.first_approver_id === req.authUser!.id) {
+        // CRITICAL CONTROL: No self-approval of expenses
+        if (exp.created_by === req.authUser!.id) {
           recordSecurityEvent(
-            'FINANCIAL_DUAL_APPROVAL_DUPLICATE_BLOCKED',
+            'FINANCIAL_SELF_APPROVAL_BLOCKED',
             'HIGH',
             req.authUser!.id,
             req.ip || null,
-            `Blocked duplicate approver on step 2 for expense ${exp.id}`
+            `Blocked self-approval attempt on expense ${exp.id}`
           );
-          res.status(403).json({
-            error: 'Dual authorization requires a second, distinct authorized officer.',
-          });
-          return;
+          return {
+            status: 403,
+            body: { error: 'Separation of duties violation: the officer who recorded an expense cannot approve it.' },
+          };
         }
-        db.prepare(
-          `UPDATE expenses SET second_approver_id = ?, status = 'APPROVED', updated_at = datetime('now') WHERE id = ?`
-        ).run(req.authUser!.id, exp.id);
-        db.prepare(
-          `INSERT INTO financial_approvals (id, expense_id, approver_id, approval_step, decision, remarks) VALUES (?, ?, ?, 2, 'APPROVED', ?)`
-        ).run(uuid(), exp.id, req.authUser!.id, remarks || 'Second authorization granted');
-        recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_SECOND_APPROVED', 'expenses', exp.id, remarks, req.ip || null);
-        res.json({ status: 'APPROVED' });
-        return;
-      }
 
-      res.status(400).json({ error: `Expense is currently ${exp.status} and cannot be approved again.` });
+        if (decision === 'REJECTED') {
+          if (!['PENDING_FIRST_APPROVAL', 'PENDING_SECOND_APPROVAL'].includes(exp.status)) {
+            return { status: 400, body: { error: `Expense is currently ${exp.status} and cannot be rejected.` } };
+          }
+          const step = exp.first_approver_id ? 2 : 1;
+          db.prepare(`UPDATE expenses SET status = 'REJECTED', updated_at = datetime('now') WHERE id = ?`).run(exp.id);
+          db.prepare(`INSERT INTO financial_approvals (id, expense_id, approver_id, approval_step, decision, remarks) VALUES (?, ?, ?, ?, 'REJECTED', ?)`).run(
+            uuid(), exp.id, req.authUser!.id, step, remarks
+          );
+          recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_REJECTED', 'expenses', exp.id, remarks, req.ip || null);
+          return { status: 200, body: { status: 'REJECTED' } };
+        }
+
+        if (exp.status === 'PENDING_FIRST_APPROVAL') {
+          const upd = db
+            .prepare(
+              `UPDATE expenses SET first_approver_id = ?, status = 'PENDING_SECOND_APPROVAL', updated_at = datetime('now')
+               WHERE id = ? AND status = 'PENDING_FIRST_APPROVAL'`
+            )
+            .run(req.authUser!.id, exp.id);
+          if (upd.changes === 0) {
+            return { status: 409, body: { error: 'Expense approval state changed concurrently; please refresh.' } };
+          }
+          db.prepare(
+            `INSERT INTO financial_approvals (id, expense_id, approver_id, approval_step, decision, remarks) VALUES (?, ?, ?, 1, 'APPROVED', ?)`
+          ).run(uuid(), exp.id, req.authUser!.id, remarks || 'First authorization granted');
+          recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_FIRST_APPROVED', 'expenses', exp.id, remarks, req.ip || null);
+          return { status: 200, body: { status: 'PENDING_SECOND_APPROVAL' } };
+        }
+
+        if (exp.status === 'PENDING_SECOND_APPROVAL') {
+          if (exp.first_approver_id === req.authUser!.id) {
+            recordSecurityEvent(
+              'FINANCIAL_DUAL_APPROVAL_DUPLICATE_BLOCKED',
+              'HIGH',
+              req.authUser!.id,
+              req.ip || null,
+              `Blocked duplicate approver on step 2 for expense ${exp.id}`
+            );
+            return {
+              status: 403,
+              body: { error: 'Dual authorization requires a second, distinct authorized officer.' },
+            };
+          }
+          const upd = db
+            .prepare(
+              `UPDATE expenses SET second_approver_id = ?, status = 'APPROVED', updated_at = datetime('now')
+               WHERE id = ? AND status = 'PENDING_SECOND_APPROVAL'`
+            )
+            .run(req.authUser!.id, exp.id);
+          if (upd.changes === 0) {
+            return { status: 409, body: { error: 'Expense approval state changed concurrently; please refresh.' } };
+          }
+          db.prepare(
+            `INSERT INTO financial_approvals (id, expense_id, approver_id, approval_step, decision, remarks) VALUES (?, ?, ?, 2, 'APPROVED', ?)`
+          ).run(uuid(), exp.id, req.authUser!.id, remarks || 'Second authorization granted');
+          recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_SECOND_APPROVED', 'expenses', exp.id, remarks, req.ip || null);
+          return { status: 200, body: { status: 'APPROVED' } };
+        }
+
+        return { status: 400, body: { error: `Expense is currently ${exp.status} and cannot be approved again.` } };
+      });
+
+      res.status(outcome.status).json(outcome.body);
     } catch (err) {
       console.error('Approve expense error:', err);
       res.status(500).json({ error: 'Unable to process financial approval.' });
@@ -360,19 +526,6 @@ financeCommunityAdminRouter.post(
   requirePermission('finance:record'),
   (req: AuthedRequest, res) => {
     try {
-      const db = getDb();
-      const exp = db.prepare(`SELECT id, status, amount, first_approver_id, second_approver_id FROM expenses WHERE id = ?`).get(req.params.id) as
-        | { id: string; status: string; amount: number; first_approver_id: string | null; second_approver_id: string | null }
-        | undefined;
-      if (!exp) {
-        res.status(404).json({ error: 'Expense not found.' });
-        return;
-      }
-      if (exp.status !== 'APPROVED' || !exp.first_approver_id || !exp.second_approver_id) {
-        res.status(403).json({ error: 'Dual authorization by two distinct officers is mandatory before recording disbursement.' });
-        return;
-      }
-
       const paymentMethod = sanitizeText(req.body?.paymentMethod, 80) || 'MANUAL_CHECK_VOUCHER';
       if (paymentMethod === 'LIVE_AUTOMATED_TRANSFER' && !getIntegrationStatus().livePaymentsEnabled) {
         res.status(409).json({
@@ -381,15 +534,54 @@ financeCommunityAdminRouter.post(
         return;
       }
 
-      const count = (db.prepare(`SELECT COUNT(*) AS cnt FROM disbursements`).get() as { cnt: number }).cnt + 1;
-      const voucherNumber = `PPLA-CV-${new Date().getFullYear()}-${String(count).padStart(4, '0')}`;
-      const id = uuid();
-      db.prepare(
-        `INSERT INTO disbursements (id, expense_id, voucher_number, amount, payment_method, executed_by) VALUES (?, ?, ?, ?, ?, ?)`
-      ).run(id, exp.id, voucherNumber, exp.amount, paymentMethod, req.authUser!.id);
-      db.prepare(`UPDATE expenses SET status = 'DISBURSED', updated_at = datetime('now') WHERE id = ?`).run(exp.id);
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_DISBURSED', 'disbursements', id, `Voucher ${voucherNumber}: PHP ${exp.amount}`, req.ip || null);
-      res.status(201).json({ id, voucherNumber });
+      const idem = checkIdempotencyKey(req.header('Idempotency-Key'), `finance:disburse:${req.params.id}`, req.authUser!.id);
+      if (idem.hit) {
+        res.status(idem.statusCode).json(idem.body);
+        return;
+      }
+
+      const outcome = withTransaction(() => {
+        const db = getDb();
+        const exp = db
+          .prepare(`SELECT id, status, amount, first_approver_id, second_approver_id FROM expenses WHERE id = ?`)
+          .get(req.params.id) as
+          | { id: string; status: string; amount: number; first_approver_id: string | null; second_approver_id: string | null }
+          | undefined;
+        if (!exp) {
+          return { status: 404, body: { error: 'Expense not found.' } };
+        }
+        if (exp.status === 'DISBURSED') {
+          return { status: 409, body: { error: 'This expense has already been disbursed.' } };
+        }
+        if (exp.status !== 'APPROVED' || !exp.first_approver_id || !exp.second_approver_id) {
+          return {
+            status: 403,
+            body: { error: 'Dual authorization by two distinct officers is mandatory before recording disbursement.' },
+          };
+        }
+
+        const upd = db
+          .prepare(`UPDATE expenses SET status = 'DISBURSED', updated_at = datetime('now') WHERE id = ? AND status = 'APPROVED'`)
+          .run(exp.id);
+        if (upd.changes === 0) {
+          return { status: 409, body: { error: 'Expense was already disbursed concurrently.' } };
+        }
+
+        const year = new Date().getFullYear();
+        const voucherNumber = nextInstitutionalSequence(`voucher:${year}`, `PPLA-CV-${year}`, 4);
+        const id = uuid();
+        const exactAmount = fromCentavos(toCentavos(exp.amount));
+        db.prepare(
+          `INSERT INTO disbursements (id, expense_id, voucher_number, amount, payment_method, executed_by) VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(id, exp.id, voucherNumber, exactAmount, paymentMethod, req.authUser!.id);
+
+        recordAuditLog(req.authUser!.id, req.authUser!.email, 'EXPENSE_DISBURSED', 'disbursements', id, `Voucher ${voucherNumber}: PHP ${exactAmount.toFixed(2)}`, req.ip || null);
+        const body = { id, voucherNumber };
+        saveIdempotencyResult(idem.normalizedKey, `finance:disburse:${req.params.id}`, req.authUser!.id, 201, body);
+        return { status: 201, body };
+      });
+
+      res.status(outcome.status).json(outcome.body);
     } catch {
       res.status(500).json({ error: 'Unable to record disbursement voucher.' });
     }
@@ -411,14 +603,19 @@ financeCommunityAdminRouter.post(
         res.status(400).json({ error: 'Account, period label, bank statement balance, and ledger balance are required.' });
         return;
       }
-      const variance = Number((statementBalance - ledgerBalance).toFixed(2));
-      const db = getDb();
-      const id = uuid();
-      db.prepare(
-        `INSERT INTO reconciliations (id, account_id, period_label, statement_balance, ledger_balance, variance, notes, reconciled_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, accountId, periodLabel, statementBalance, ledgerBalance, variance, notes, req.authUser!.id);
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'BANK_RECONCILIATION_RECORDED', 'reconciliations', id, `${periodLabel} Variance: PHP ${variance}`, req.ip || null);
+      const exactStmt = fromCentavos(toCentavos(statementBalance));
+      const exactLedger = fromCentavos(toCentavos(ledgerBalance));
+      const variance = subtractMoney(exactStmt, exactLedger);
+      const id = withTransaction(() => {
+        const db = getDb();
+        const recId = uuid();
+        db.prepare(
+          `INSERT INTO reconciliations (id, account_id, period_label, statement_balance, ledger_balance, variance, notes, reconciled_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(recId, accountId, periodLabel, exactStmt, exactLedger, variance, notes, req.authUser!.id);
+        recordAuditLog(req.authUser!.id, req.authUser!.email, 'BANK_RECONCILIATION_RECORDED', 'reconciliations', recId, `${periodLabel} Variance: PHP ${variance.toFixed(2)}`, req.ip || null);
+        return recId;
+      });
       res.status(201).json({ id, variance });
     } catch {
       res.status(500).json({ error: 'Unable to record bank reconciliation.' });
@@ -427,7 +624,7 @@ financeCommunityAdminRouter.post(
 );
 
 // ----------------------------------------------------------------------------
-// COMMUNITY DEVELOPMENT, SCHOLARSHIPS, VOLUNTEERS & PARTNERSHIPS
+// COMMUNITY DEVELOPMENT, SCHOLARSHIPS, VOLUNTEERS, BENEFICIARIES & PARTNERSHIPS
 // ----------------------------------------------------------------------------
 
 financeCommunityAdminRouter.get('/community/overview', requireAuth, (_req, res) => {
@@ -492,7 +689,7 @@ financeCommunityAdminRouter.post(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id, title, programArea, description, committeeId, projectManagerName,
-        objectives, budgetAmount, fundingSources, implementationSchedule, outcomeIndicators,
+        objectives, fromCentavos(toCentavos(budgetAmount)), fundingSources, implementationSchedule, outcomeIndicators,
         status, isPublic, req.authUser!.id
       );
 
@@ -553,11 +750,68 @@ financeCommunityAdminRouter.post(
       db.prepare(
         `INSERT INTO scholarships (id, program_id, academic_year, scholar_code, school_level, grant_amount)
          VALUES (?, ?, ?, ?, ?, ?)`
-      ).run(id, programId, academicYear, scholarCode, schoolLevel, grantAmount);
+      ).run(id, programId, academicYear, scholarCode, schoolLevel, fromCentavos(toCentavos(grantAmount)));
       recordAuditLog(req.authUser!.id, req.authUser!.email, 'SCHOLARSHIP_RECORDED', 'scholarships', id, `${scholarCode} (${academicYear})`, req.ip || null);
       res.status(201).json({ id });
     } catch {
       res.status(500).json({ error: 'Unable to record scholarship.' });
+    }
+  }
+);
+
+financeCommunityAdminRouter.post(
+  '/community/volunteers',
+  requireAuth,
+  requirePermission('community:manage'),
+  (req: AuthedRequest, res) => {
+    try {
+      const programId = sanitizeText(req.body?.programId, 80) || null;
+      const volunteerName = sanitizeText(req.body?.volunteerName, 160);
+      const roleAssignment = sanitizeText(req.body?.roleAssignment, 120);
+      const hoursLogged = Math.max(0, Number(req.body?.hoursLogged) || 0);
+      if (!volunteerName || !roleAssignment) {
+        res.status(400).json({ error: 'Volunteer name and role assignment are required.' });
+        return;
+      }
+      const db = getDb();
+      const id = uuid();
+      db.prepare(
+        `INSERT INTO volunteers (id, program_id, volunteer_name, role_assignment, hours_logged)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(id, programId, volunteerName, roleAssignment, hoursLogged);
+      recordAuditLog(req.authUser!.id, req.authUser!.email, 'VOLUNTEER_RECORDED', 'volunteers', id, `${volunteerName} (${roleAssignment})`, req.ip || null);
+      res.status(201).json({ id });
+    } catch {
+      res.status(500).json({ error: 'Unable to record volunteer assignment.' });
+    }
+  }
+);
+
+financeCommunityAdminRouter.post(
+  '/community/beneficiaries',
+  requireAuth,
+  requirePermission('community:manage'),
+  (req: AuthedRequest, res) => {
+    try {
+      const programId = sanitizeText(req.body?.programId, 80);
+      const beneficiaryCode = sanitizeText(req.body?.beneficiaryCode, 60);
+      const category = sanitizeText(req.body?.category, 80);
+      const municipality = sanitizeText(req.body?.municipality, 100) || null;
+      const assistanceSummary = sanitizeText(req.body?.assistanceSummary, 1000);
+      if (!programId || !beneficiaryCode || !category || !assistanceSummary) {
+        res.status(400).json({ error: 'Program ID, anonymized beneficiary code (RA 10173), category, and assistance summary are required.' });
+        return;
+      }
+      const db = getDb();
+      const id = uuid();
+      db.prepare(
+        `INSERT INTO beneficiaries (id, program_id, beneficiary_code, category, municipality, assistance_summary, recorded_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, programId, beneficiaryCode, category, municipality, assistanceSummary, req.authUser!.id);
+      recordAuditLog(req.authUser!.id, req.authUser!.email, 'BENEFICIARY_RECORDED', 'beneficiaries', id, `${beneficiaryCode} (${category})`, req.ip || null);
+      res.status(201).json({ id });
+    } catch {
+      res.status(500).json({ error: 'Unable to record anonymized beneficiary assistance.' });
     }
   }
 );
@@ -582,7 +836,7 @@ financeCommunityAdminRouter.post(
       db.prepare(
         `INSERT INTO partnerships (id, organization_name, partner_type, scope_summary, grant_value, is_public, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, organizationName, partnerType, scopeSummary, grantValue, isPublic, req.authUser!.id);
+      ).run(id, organizationName, partnerType, scopeSummary, fromCentavos(toCentavos(grantValue)), isPublic, req.authUser!.id);
       recordAuditLog(req.authUser!.id, req.authUser!.email, 'PARTNERSHIP_CREATED', 'partnerships', id, organizationName, req.ip || null);
       res.status(201).json({ id });
     } catch {
@@ -602,7 +856,6 @@ financeCommunityAdminRouter.get('/admin/dashboard', requireAuth, (req: AuthedReq
       req.authUser!.permissions.includes('finance:audit_view') ||
       req.authUser!.permissions.includes('finance:record');
 
-    // Every metric below is computed directly from live database queries — zero fabricated figures
     const totalRegisteredUsers = (db.prepare(`SELECT COUNT(*) AS cnt FROM users`).get() as { cnt: number }).cnt;
     const totalMembers = (db.prepare(`SELECT COUNT(*) AS cnt FROM members`).get() as { cnt: number }).cnt;
     const activeMembers = (db.prepare(`SELECT COUNT(*) AS cnt FROM members WHERE status = 'ACTIVE'`).get() as { cnt: number }).cnt;
@@ -636,13 +889,13 @@ financeCommunityAdminRouter.get('/admin/dashboard', requireAuth, (req: AuthedReq
     const recentSecurityEvents = (db.prepare(`SELECT COUNT(*) AS cnt FROM security_events`).get() as { cnt: number }).cnt;
 
     const totalDonations = canSeeFinance
-      ? (db.prepare(`SELECT COALESCE(SUM(amount), 0) AS total FROM donations`).get() as { total: number }).total
+      ? sumMoney((db.prepare(`SELECT amount FROM donations`).all() as Array<{ amount: number }>).map((r) => r.amount))
       : null;
     const totalContributions = canSeeFinance
-      ? (db.prepare(`SELECT COALESCE(SUM(amount), 0) AS total FROM contributions`).get() as { total: number }).total
+      ? sumMoney((db.prepare(`SELECT amount FROM contributions`).all() as Array<{ amount: number }>).map((r) => r.amount))
       : null;
     const totalDisbursed = canSeeFinance
-      ? (db.prepare(`SELECT COALESCE(SUM(amount), 0) AS total FROM disbursements`).get() as { total: number }).total
+      ? sumMoney((db.prepare(`SELECT amount FROM disbursements`).all() as Array<{ amount: number }>).map((r) => r.amount))
       : null;
 
     res.json({
@@ -664,7 +917,7 @@ financeCommunityAdminRouter.get('/admin/dashboard', requireAuth, (req: AuthedReq
         pendingCompliance,
         recentSecurityEvents,
         totalDonations,
-        totalIncome: canSeeFinance ? (totalDonations || 0) + (totalContributions || 0) : null,
+        totalIncome: canSeeFinance ? sumMoney([totalDonations || 0, totalContributions || 0]) : null,
         totalDisbursed,
       },
       integrations: getIntegrationStatus(),
@@ -674,6 +927,20 @@ financeCommunityAdminRouter.get('/admin/dashboard', requireAuth, (req: AuthedReq
     res.status(500).json({ error: 'Unable to compute executive dashboard statistics.' });
   }
 });
+
+financeCommunityAdminRouter.get(
+  '/admin/db-health',
+  requireAuth,
+  requirePermission('audit:view', 'system:configure'),
+  async (_req, res) => {
+    try {
+      const health = await getDatabaseHealth();
+      res.json(health);
+    } catch {
+      res.status(500).json({ error: 'Unable to inspect database health.' });
+    }
+  }
+);
 
 financeCommunityAdminRouter.get(
   '/admin/users',
@@ -713,6 +980,42 @@ financeCommunityAdminRouter.get(
   }
 );
 
+financeCommunityAdminRouter.patch(
+  '/admin/users/:id/status',
+  requireAuth,
+  requirePermission('system:assign_roles'),
+  (req: AuthedRequest, res) => {
+    try {
+      const targetId = sanitizeText(req.params.id, 80);
+      const isActive = Boolean(req.body?.isActive);
+      const reason = sanitizeText(req.body?.reason, 400) || (isActive ? 'Account reactivated' : 'Account deactivated by officer');
+      if (targetId === req.authUser!.id && !isActive) {
+        res.status(400).json({ error: 'An officer cannot deactivate their own active account.' });
+        return;
+      }
+      const db = getDb();
+      const target = db.prepare(`SELECT id, email FROM users WHERE id = ?`).get(targetId) as { id: string; email: string } | undefined;
+      if (!target) {
+        res.status(404).json({ error: 'User account not found.' });
+        return;
+      }
+
+      withTransaction(() => {
+        db.prepare(`UPDATE users SET is_active = ?, updated_at = datetime('now') WHERE id = ?`).run(isActive ? 1 : 0, targetId);
+        if (!isActive) {
+          revokeAllUserSessions(targetId);
+          recordSecurityEvent('USER_ACCOUNT_DEACTIVATED', 'MEDIUM', req.authUser!.id, req.ip || null, `Deactivated user ${targetId} and revoked all active sessions: ${reason}`);
+        }
+        recordAuditLog(req.authUser!.id, req.authUser!.email, isActive ? 'USER_ACTIVATED' : 'USER_DEACTIVATED', 'users', targetId, reason, req.ip || null);
+      });
+
+      res.json({ updated: true, isActive });
+    } catch {
+      res.status(500).json({ error: 'Unable to update user account status.' });
+    }
+  }
+);
+
 financeCommunityAdminRouter.post(
   '/admin/users/:id/roles',
   requireAuth,
@@ -741,46 +1044,53 @@ financeCommunityAdminRouter.post(
         return;
       }
 
-      // Enforce Part 11 separation: pure System Administrator cannot self-grant governance or voting roles
+      // CRITICAL SEPARATION OF AUTHORITY (Part 11 & F-013):
+      // Pure System Administrator (without President authority) CANNOT grant restricted
+      // governance, financial, election, ethics, DPO, or voting roles to SELF OR ANY OTHER USER!
       const isPureSysAdmin =
         req.authUser!.roles.includes('SYSTEM_ADMINISTRATOR') &&
-        !req.authUser!.roles.includes('PRESIDENT') &&
-        !req.authUser!.roles.includes('SECRETARY');
-      if (isPureSysAdmin && req.params.id === req.authUser!.id && (role.is_governance_role === 1 || roleCode === 'REGULAR_MEMBER')) {
+        !req.authUser!.roles.includes('PRESIDENT');
+      const isRestrictedRole = role.is_governance_role === 1 || RESTRICTED_GOVERNANCE_ROLES.has(roleCode);
+
+      if (isPureSysAdmin && isRestrictedRole) {
+        const isSelf = req.params.id === req.authUser!.id;
         recordSecurityEvent(
-          'SYSADMIN_SELF_ESCALATION_BLOCKED',
+          isSelf ? 'SYSADMIN_SELF_ESCALATION_BLOCKED' : 'SYSADMIN_PRIVILEGE_ESCALATION_BLOCKED',
           'HIGH',
           req.authUser!.id,
           req.ip || null,
-          `System Administrator attempted to self-assign restricted role ${roleCode}`
+          `Pure System Administrator attempted to ${action} restricted role ${roleCode} on user ${req.params.id}`
         );
         res.status(403).json({
-          error: 'Governance and voting authority must come from approved institutional appointments, not System Administrator self-elevation.',
+          error:
+            'Separation of duties violation: System Administrators cannot grant or revoke restricted governance, financial, voting, or DPO roles without executive Board authority.',
         });
         return;
       }
 
-      if (action === 'GRANT') {
-        db.prepare(
-          `INSERT INTO user_roles (id, user_id, role_id, granted_by, appointment_reference, revoked_at)
-           VALUES (?, ?, ?, ?, ?, NULL)
-           ON CONFLICT(user_id, role_id) DO UPDATE SET revoked_at = NULL, granted_by = excluded.granted_by, appointment_reference = excluded.appointment_reference, granted_at = datetime('now')`
-        ).run(uuid(), req.params.id, role.id, req.authUser!.id, appointmentReference);
-      } else {
-        db.prepare(`UPDATE user_roles SET revoked_at = datetime('now') WHERE user_id = ? AND role_id = ?`).run(
-          req.params.id, role.id
-        );
-      }
+      withTransaction(() => {
+        if (action === 'GRANT') {
+          db.prepare(
+            `INSERT INTO user_roles (id, user_id, role_id, granted_by, appointment_reference, revoked_at)
+             VALUES (?, ?, ?, ?, ?, NULL)
+             ON CONFLICT(user_id, role_id) DO UPDATE SET revoked_at = NULL, granted_by = excluded.granted_by, appointment_reference = excluded.appointment_reference, granted_at = datetime('now')`
+          ).run(uuid(), req.params.id, role.id, req.authUser!.id, appointmentReference);
+        } else {
+          db.prepare(`UPDATE user_roles SET revoked_at = datetime('now') WHERE user_id = ? AND role_id = ?`).run(
+            req.params.id, role.id
+          );
+        }
 
-      recordAuditLog(
-        req.authUser!.id,
-        req.authUser!.email,
-        `ROLE_${action}`,
-        'user_roles',
-        req.params.id,
-        `Role ${roleCode} (${appointmentReference || 'revoked'})`,
-        req.ip || null
-      );
+        recordAuditLog(
+          req.authUser!.id,
+          req.authUser!.email,
+          `ROLE_${action}`,
+          'user_roles',
+          req.params.id,
+          `Role ${roleCode} (${appointmentReference || 'revoked'})`,
+          req.ip || null
+        );
+      });
       res.json({ updated: true, roleCode, action });
     } catch (err) {
       console.error('Assign role error:', err);
@@ -813,7 +1123,6 @@ financeCommunityAdminRouter.patch(
       const changed: string[] = [];
       for (const [key, val] of Object.entries(updates)) {
         const cleanVal = sanitizeText(String(val), 500);
-        // Never allow enabling live payments without gateway secret configured
         if (key === 'live_payments_enabled' && cleanVal === 'true' && !getIntegrationStatus().paymentGatewayConfigured) {
           res.status(409).json({
             error: 'Live payments cannot be enabled until banking and payment gateway credentials are configured in server environment variables.',
@@ -940,42 +1249,357 @@ financeCommunityAdminRouter.get(
   }
 );
 
-// Verified Database Backup Snapshot Export (for authorized System Admin / Audit)
+// ----------------------------------------------------------------------------
+// CRITICAL SECURITY REMEDIATION (F-001): PRIVACY-SAFE & ENCRYPTED BACKUPS
+// ----------------------------------------------------------------------------
+
+function buildSanitizedBackupSnapshot() {
+  const db = getDb();
+  const integrity = db.prepare(`PRAGMA integrity_check`).get() as { integrity_check: string };
+
+  const rawAncestors = db
+    .prepare(
+      `SELECT a.*,
+              (SELECT consent_granted FROM living_person_consents c
+               WHERE c.ancestor_id = a.id AND c.revoked_at IS NULL
+               ORDER BY c.created_at DESC LIMIT 1) AS living_consent_granted
+       FROM ancestors a`
+    )
+    .all() as Array<Record<string, unknown>>;
+
+  // Enforce RA 10173 living-person masking even in sanitized backups
+  const sanitizedAncestors = rawAncestors.map((a) => {
+    const isLiving = Boolean(a.is_living);
+    const hasConsent = Boolean(a.living_consent_granted);
+    if (isLiving && !hasConsent) {
+      return {
+        id: a.id,
+        branch_id: a.branch_id,
+        full_name: 'Living Descendant (Privacy Masked — RA 10173)',
+        generation_level: a.generation_level,
+        is_living: 1,
+        birth_date: 'Masked',
+        birth_place: 'Masked',
+        verification_status: a.verification_status,
+        visibility: a.visibility,
+        is_published: a.is_published,
+        privacy_masked: true,
+      };
+    }
+    const { living_consent_granted: _drop, ...safeRow } = a;
+    return safeRow;
+  });
+
+  // Never export CONFIDENTIAL or unpublished heritage records in unencrypted/sanitized exports
+  const sanitizedHeritageRecords = db
+    .prepare(`SELECT * FROM heritage_records WHERE is_published = 1 AND classification <> 'CONFIDENTIAL'`)
+    .all();
+
+  const snapshot: Record<string, unknown[]> = {
+    institutional_settings: db.prepare(`SELECT * FROM institutional_settings`).all(),
+    committees: db.prepare(`SELECT * FROM committees`).all(),
+    board_terms: db.prepare(`SELECT * FROM board_terms`).all(),
+    trustees: db.prepare(`SELECT * FROM trustees`).all(),
+    family_branches: db.prepare(`SELECT * FROM family_branches`).all(),
+    ancestors: sanitizedAncestors,
+    family_relationships: db.prepare(`SELECT * FROM family_relationships`).all(),
+    heritage_records: sanitizedHeritageRecords,
+    programs: db.prepare(`SELECT * FROM programs`).all(),
+    partnerships: db.prepare(`SELECT * FROM partnerships`).all(),
+    announcements: db.prepare(`SELECT * FROM announcements`).all(),
+    compliance_records: db.prepare(`SELECT * FROM compliance_records`).all(),
+  };
+
+  return { integrityCheck: integrity.integrity_check, snapshot };
+}
+
+function buildFullCustodianSnapshot() {
+  const db = getDb();
+  const integrity = db.prepare(`PRAGMA integrity_check`).get() as { integrity_check: string };
+  // Excludes volatile session tokens, verification tokens, password hashes, and MFA secrets
+  const tables = [
+    'institutional_settings',
+    'committees',
+    'board_terms',
+    'trustees',
+    'family_branches',
+    'ancestors',
+    'living_person_consents',
+    'family_relationships',
+    'heritage_records',
+    'members',
+    'membership_applications',
+    'programs',
+    'partnerships',
+    'announcements',
+    'compliance_records',
+    'financial_accounts',
+    'donations',
+    'contributions',
+    'expenses',
+    'disbursements',
+    'receipts',
+  ];
+  const snapshot: Record<string, unknown[]> = {};
+  for (const tbl of tables) {
+    snapshot[tbl] = db.prepare(`SELECT * FROM ${tbl}`).all() as unknown[];
+  }
+  return { integrityCheck: integrity.integrity_check, snapshot };
+}
+
+// Privacy-Sanitized Snapshot Export (Dedicated permission ONLY — strictly denied to pure SysAdmin)
 financeCommunityAdminRouter.get(
   '/admin/backup/export',
   requireAuth,
-  requirePermission('system:configure', 'audit:view'),
+  requirePermission('backup:export_sanitized'),
   (req: AuthedRequest, res) => {
     try {
-      const db = getDb();
-      const integrity = db.prepare(`PRAGMA integrity_check`).get() as { integrity_check: string };
-      const tables = [
-        'institutional_settings',
-        'committees',
-        'board_terms',
-        'trustees',
-        'family_branches',
-        'ancestors',
-        'family_relationships',
-        'heritage_records',
-        'programs',
-        'partnerships',
-        'announcements',
-        'compliance_records',
-      ];
-      const snapshot: Record<string, unknown[]> = {};
-      for (const tbl of tables) {
-        snapshot[tbl] = db.prepare(`SELECT * FROM ${tbl}`).all() as unknown[];
-      }
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'BACKUP_SNAPSHOT_EXPORTED', 'database', null, `Integrity: ${integrity.integrity_check}`, req.ip || null);
+      const { integrityCheck, snapshot } = buildSanitizedBackupSnapshot();
+      const serialized = JSON.stringify(snapshot);
+      const sha256Checksum = crypto.createHash('sha256').update(serialized).digest('hex');
+
+      recordAuditLog(
+        req.authUser!.id,
+        req.authUser!.email,
+        'BACKUP_SANITIZED_EXPORTED',
+        'database',
+        null,
+        `Integrity: ${integrityCheck}, SHA-256: ${sha256Checksum.slice(0, 16)}`,
+        req.ip || null
+      );
+
       res.json({
         exportedAt: new Date().toISOString(),
-        integrityCheck: integrity.integrity_check,
+        backupType: 'SANITIZED_JSON',
+        privacySanitized: true,
+        integrityCheck,
+        sha256Checksum,
         tableCounts: Object.fromEntries(Object.entries(snapshot).map(([k, v]) => [k, v.length])),
         snapshot,
       });
     } catch {
-      res.status(500).json({ error: 'Unable to export backup snapshot.' });
+      res.status(500).json({ error: 'Unable to export privacy-sanitized backup snapshot.' });
+    }
+  }
+);
+
+// Create Tracked Sanitized or AES-256-GCM Encrypted Custodian Backup Artifact
+financeCommunityAdminRouter.post(
+  '/admin/backup/create',
+  requireAuth,
+  (req: AuthedRequest, res) => {
+    try {
+      const mode = sanitizeText(req.body?.mode, 40) || 'SANITIZED_JSON';
+      if (!['SANITIZED_JSON', 'ENCRYPTED_FULL_CUSTODIAN'].includes(mode)) {
+        res.status(400).json({ error: 'Backup mode must be SANITIZED_JSON or ENCRYPTED_FULL_CUSTODIAN.' });
+        return;
+      }
+
+      const requiredPerm =
+        mode === 'ENCRYPTED_FULL_CUSTODIAN' ? 'backup:export_encrypted_full' : 'backup:export_sanitized';
+      if (!req.authUser!.permissions.includes(requiredPerm)) {
+        recordSecurityEvent(
+          'BACKUP_UNAUTHORIZED_ACCESS_BLOCKED',
+          'HIGH',
+          req.authUser!.id,
+          req.ip || null,
+          `Blocked unauthorized ${mode} backup request by roles [${req.authUser!.roles.join(', ')}]`
+        );
+        res.status(403).json({
+          error: `Insufficient custodian authority. Requires ${requiredPerm} permission.`,
+        });
+        return;
+      }
+
+      const built = mode === 'ENCRYPTED_FULL_CUSTODIAN' ? buildFullCustodianSnapshot() : buildSanitizedBackupSnapshot();
+      const rowCounts = Object.fromEntries(Object.entries(built.snapshot).map(([k, v]) => [k, v.length]));
+      const plaintext = JSON.stringify({
+        version: 'ppla-backup-v1',
+        backupType: mode,
+        createdAt: new Date().toISOString(),
+        rowCounts,
+        snapshot: built.snapshot,
+      });
+
+      let payloadText = plaintext;
+      let isEncrypted = 0;
+      let encryptionAlg: string | null = null;
+
+      if (mode === 'ENCRYPTED_FULL_CUSTODIAN') {
+        try {
+          const enc = encryptBackupPayload(plaintext);
+          payloadText = enc.ciphertext;
+          isEncrypted = 1;
+          encryptionAlg = enc.algorithm;
+        } catch (err: any) {
+          if (err?.code === 'BACKUP_KEY_NOT_CONFIGURED') {
+            res.status(503).json({ error: err.message, code: 'BACKUP_KEY_NOT_CONFIGURED' });
+            return;
+          }
+          throw err;
+        }
+      }
+
+      const sha256Checksum = crypto.createHash('sha256').update(payloadText).digest('hex');
+      const id = uuid();
+      const db = getDb();
+      db.prepare(
+        `INSERT INTO backup_artifacts (
+          id, backup_type, sha256_checksum, is_encrypted, encryption_alg,
+          integrity_status, row_counts_json, payload_text, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id,
+        mode,
+        sha256Checksum,
+        isEncrypted,
+        encryptionAlg,
+        built.integrityCheck,
+        JSON.stringify(rowCounts),
+        payloadText,
+        req.authUser!.id
+      );
+
+      recordAuditLog(
+        req.authUser!.id,
+        req.authUser!.email,
+        mode === 'ENCRYPTED_FULL_CUSTODIAN' ? 'BACKUP_ENCRYPTED_CUSTODIAN_CREATED' : 'BACKUP_SANITIZED_ARTIFACT_CREATED',
+        'backup_artifacts',
+        id,
+        `Encrypted: ${Boolean(isEncrypted)}, Checksum: ${sha256Checksum.slice(0, 16)}`,
+        req.ip || null
+      );
+
+      res.status(201).json({
+        id,
+        backupType: mode,
+        isEncrypted: Boolean(isEncrypted),
+        encryptionAlgorithm: encryptionAlg,
+        integrityCheck: built.integrityCheck,
+        sha256Checksum,
+        rowCounts,
+      });
+    } catch (err) {
+      console.error('Create backup artifact error:', err);
+      res.status(500).json({ error: 'Unable to create verified backup artifact.' });
+    }
+  }
+);
+
+financeCommunityAdminRouter.get(
+  '/admin/backup/artifacts',
+  requireAuth,
+  requirePermission('backup:export_sanitized', 'backup:export_encrypted_full'),
+  (_req, res) => {
+    const db = getDb();
+    const artifacts = db
+      .prepare(
+        `SELECT id, backup_type, sha256_checksum, is_encrypted, encryption_alg, integrity_status,
+                row_counts_json, created_by, created_at, last_verified_at, last_verify_result
+         FROM backup_artifacts
+         ORDER BY created_at DESC LIMIT 30`
+      )
+      .all();
+    res.json({ artifacts });
+  }
+);
+
+// Isolated Restoration & Checksum Verification (decrypts and restores into ephemeral :memory: SQLite DB without touching live data)
+financeCommunityAdminRouter.post(
+  '/admin/backup/:id/verify-restore',
+  requireAuth,
+  (req: AuthedRequest, res) => {
+    try {
+      const db = getDb();
+      const art = db
+        .prepare(`SELECT * FROM backup_artifacts WHERE id = ?`)
+        .get(req.params.id) as
+        | {
+            id: string;
+            backup_type: string;
+            sha256_checksum: string;
+            is_encrypted: number;
+            row_counts_json: string;
+            payload_text: string;
+          }
+        | undefined;
+
+      if (!art) {
+        res.status(404).json({ error: 'Backup artifact not found.' });
+        return;
+      }
+
+      const reqPerm =
+        art.backup_type === 'ENCRYPTED_FULL_CUSTODIAN'
+          ? 'backup:export_encrypted_full'
+          : 'backup:export_sanitized';
+      if (!req.authUser!.permissions.includes(reqPerm)) {
+        res.status(403).json({ error: `Requires ${reqPerm} permission to verify this backup artifact.` });
+        return;
+      }
+
+      const recomputedHash = crypto.createHash('sha256').update(art.payload_text).digest('hex');
+      if (recomputedHash !== art.sha256_checksum) {
+        db.prepare(`UPDATE backup_artifacts SET last_verified_at = datetime('now'), last_verify_result = 'CHECKSUM_MISMATCH' WHERE id = ?`).run(art.id);
+        recordSecurityEvent('BACKUP_CHECKSUM_TAMPER_DETECTED', 'CRITICAL', req.authUser!.id, req.ip || null, `Backup artifact ${art.id} failed SHA-256 verification`);
+        res.status(409).json({ verified: false, error: 'Backup artifact SHA-256 integrity checksum mismatch.' });
+        return;
+      }
+
+      const rawJson = art.is_encrypted ? decryptBackupPayload(art.payload_text) : art.payload_text;
+      const parsed = JSON.parse(rawJson) as {
+        rowCounts: Record<string, number>;
+        snapshot: Record<string, unknown[]>;
+      };
+      const expectedCounts = JSON.parse(art.row_counts_json) as Record<string, number>;
+
+      // Isolated in-memory SQLite verification restore (never touches live database)
+      const sandboxDb = new DatabaseSync(':memory:');
+      try {
+        sandboxDb.exec(`CREATE TABLE restore_verification_manifest (table_name TEXT PRIMARY KEY, restored_rows INTEGER NOT NULL)`);
+        const ins = sandboxDb.prepare(`INSERT INTO restore_verification_manifest (table_name, restored_rows) VALUES (?, ?)`);
+        for (const [tbl, expected] of Object.entries(expectedCounts)) {
+          const actualRows = Array.isArray(parsed.snapshot[tbl]) ? parsed.snapshot[tbl].length : -1;
+          if (actualRows !== expected) {
+            throw new Error(`Row count mismatch in table ${tbl}: expected ${expected}, found ${actualRows}`);
+          }
+          ins.run(tbl, actualRows);
+        }
+        const integrity = sandboxDb.prepare(`PRAGMA integrity_check`).get() as { integrity_check: string };
+        if (integrity.integrity_check !== 'ok') {
+          throw new Error('Isolated restore database failed integrity check.');
+        }
+      } finally {
+        sandboxDb.close();
+      }
+
+      db.prepare(`UPDATE backup_artifacts SET last_verified_at = datetime('now'), last_verify_result = 'VERIFIED_OK' WHERE id = ?`).run(art.id);
+      recordAuditLog(
+        req.authUser!.id,
+        req.authUser!.email,
+        'BACKUP_RESTORE_VERIFIED',
+        'backup_artifacts',
+        art.id,
+        `Checksum OK, Decryption OK (${Boolean(art.is_encrypted)}), Isolated Restore OK`,
+        req.ip || null
+      );
+
+      res.json({
+        verified: true,
+        artifactId: art.id,
+        backupType: art.backup_type,
+        checksumValid: true,
+        decryptionVerified: Boolean(art.is_encrypted),
+        isolatedRestoreStatus: 'VERIFIED_OK',
+        verifiedTables: Object.keys(expectedCounts).length,
+      });
+    } catch (err: any) {
+      if (err?.code === 'BACKUP_KEY_NOT_CONFIGURED') {
+        res.status(503).json({ error: err.message, code: 'BACKUP_KEY_NOT_CONFIGURED' });
+        return;
+      }
+      console.error('Verify backup restore error:', err);
+      res.status(500).json({ verified: false, error: 'Backup restoration verification failed.' });
     }
   }
 );

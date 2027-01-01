@@ -215,6 +215,22 @@ export const GenealogyHeritagePortal: React.FC<GenealogyHeritagePortalProps> = (
     }
   };
 
+  const handleRevokeLivingConsent = async (ancestorId: string) => {
+    setError('');
+    try {
+      await apiRequest(`/genealogy/consents/${ancestorId}/revoke`, {
+        method: 'POST',
+        body: {
+          reason: 'Consent withdrawn per Republic Act No. 10173 data subject rights',
+        },
+      });
+      setNotice('Living-person consent revoked. RA 10173 privacy shielding has been re-applied.');
+      await loadAll();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
   const handleSubmitArchive = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -441,9 +457,14 @@ export const GenealogyHeritagePortal: React.FC<GenealogyHeritagePortalProps> = (
                           <button type="button" onClick={() => handleVerifyAncestor(selectedAncestor.id, 'DISPUTED', false)} className="px-2.5 py-1.5 bg-[#991B1B] text-white text-[11px]">Mark Disputed</button>
                         </div>
                         {Boolean(selectedAncestor.is_living) && (
-                          <button type="button" onClick={() => handleRecordLivingConsent(selectedAncestor.id)} className="w-full py-1.5 border border-[#5A1026] text-[#5A1026] text-[11px] font-medium">
-                            Record RA 10173 Living-Person Consent
-                          </button>
+                          <div className="grid grid-cols-1 gap-1.5">
+                            <button type="button" onClick={() => handleRecordLivingConsent(selectedAncestor.id)} className="w-full py-1.5 border border-[#5A1026] text-[#5A1026] text-[11px] font-medium">
+                              Record RA 10173 Living-Person Consent
+                            </button>
+                            <button type="button" onClick={() => handleRevokeLivingConsent(selectedAncestor.id)} className="w-full py-1.5 border border-[#991B1B]/50 text-[#991B1B] text-[11px] font-medium hover:bg-[#991B1B]/5">
+                              Revoke Consent &amp; Re-Shield Profile
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}

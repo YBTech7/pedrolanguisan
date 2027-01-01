@@ -2,13 +2,21 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { getDb, uuid } from '../db.ts';
 import {
+  checkIdempotencyKey,
+  fromCentavos,
+  nextInstitutionalSequence,
+  saveIdempotencyResult,
+  toCentavos,
+  withTransaction,
+} from '../database.ts';
+import {
   recordAuditLog,
   requireAuth,
   requirePermission,
   sanitizeText,
   type AuthedRequest,
 } from '../security.ts';
-import { dispatchInstitutionalEmail } from '../integrations.ts';
+import { buildInstitutionalEmailHtml, dispatchInstitutionalEmail } from '../integrations.ts';
 import type { MembershipCategory } from '../../shared/types.ts';
 
 export const membershipRouter = Router();
@@ -122,48 +130,66 @@ membershipRouter.post('/membership/applications', requireAuth, async (req: Authe
     const appId = uuid();
     const applicantName = `${req.authUser!.firstName} ${req.authUser!.lastName}`.trim();
 
-    db.prepare(
-      `INSERT INTO membership_applications (
-        id, user_id, applicant_name, email, category, branch_id, branch_declared,
-        family_relationship_declaration, identity_document_type, identity_reference_code,
-        status, review_deadline_at, privacy_consent_accepted
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, 1)`
-    ).run(
-      appId,
-      req.authUser!.id,
-      applicantName,
-      req.authUser!.email,
-      category,
-      branchId,
-      branchDeclared,
-      familyDeclaration,
-      identityDocType,
-      identityRef || null,
-      reviewDeadline
-    );
+    withTransaction(() => {
+      db.prepare(
+        `INSERT INTO membership_applications (
+          id, user_id, applicant_name, email, category, branch_id, branch_declared,
+          family_relationship_declaration, identity_document_type, identity_reference_code,
+          status, review_deadline_at, privacy_consent_accepted
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, 1)`
+      ).run(
+        appId,
+        req.authUser!.id,
+        applicantName,
+        req.authUser!.email,
+        category,
+        branchId,
+        branchDeclared,
+        familyDeclaration,
+        identityDocType,
+        identityRef || null,
+        reviewDeadline
+      );
 
-    db.prepare(
-      `INSERT INTO privacy_consents (id, user_id, consent_type, policy_version, granted, ip_address)
-       VALUES (?, ?, 'RA_10173_MEMBERSHIP_APPLICATION', '2027.1', 1, ?)`
-    ).run(uuid(), req.authUser!.id, req.ip || null);
+      db.prepare(
+        `INSERT INTO privacy_consents (id, user_id, consent_type, policy_version, granted, ip_address)
+         VALUES (?, ?, 'RA_10173_MEMBERSHIP_APPLICATION', '2027.1', 1, ?)`
+      ).run(uuid(), req.authUser!.id, req.ip || null);
 
-    db.prepare(
-      `INSERT INTO notifications (id, user_id, title, message) VALUES (?, ?, ?, ?)`
-    ).run(
-      uuid(),
-      req.authUser!.id,
-      'Membership Application Submitted',
-      `Your ${category} membership application has been received. Review deadline per Bylaws: ${reviewDeadline.slice(0, 10)}.`
-    );
+      db.prepare(
+        `INSERT INTO notifications (id, user_id, title, message) VALUES (?, ?, ?, ?)`
+      ).run(
+        uuid(),
+        req.authUser!.id,
+        'Membership Application Submitted',
+        `Your ${category} membership application has been received. Review deadline per Bylaws: ${reviewDeadline.slice(0, 10)}.`
+      );
 
-    await dispatchInstitutionalEmail({
-      to: req.authUser!.email,
-      templateName: 'MEMBERSHIP_APPLICATION_SUBMITTED',
-      subject: 'PPLA — Membership Application Received',
-      textBody: `Dear ${applicantName}, your PPLA membership application (${appId}) has been submitted for verification.`,
+      recordAuditLog(
+        req.authUser!.id,
+        req.authUser!.email,
+        'MEMBERSHIP_APPLICATION_SUBMITTED',
+        'membership_applications',
+        appId,
+        `Category: ${category}`,
+        req.ip || null
+      );
     });
 
-    recordAuditLog(req.authUser!.id, req.authUser!.email, 'MEMBERSHIP_APPLICATION_SUBMITTED', 'membership_applications', appId, `Category: ${category}`, req.ip || null);
+    await dispatchInstitutionalEmail({
+      recipientEmail: req.authUser!.email,
+      templateName: 'MEMBERSHIP_APPLICATION_SUBMITTED',
+      subject: 'PPLA — Membership Application Received',
+      dedupeKey: `mem-app-sub:${appId}`,
+      htmlBody: buildInstitutionalEmailHtml({
+        heading: 'Membership Application Received',
+        recipientName: applicantName,
+        bodyLines: [
+          `Your ${category.replaceAll('_', ' ')} membership application (${appId}) has been formally recorded in the PPLA Secretariat verification queue.`,
+          `Target Bylaws review deadline: ${reviewDeadline.slice(0, 10)}.`,
+        ],
+      }),
+    });
 
     const created = db.prepare(`SELECT * FROM membership_applications WHERE id = ?`).get(appId);
     res.status(201).json({ application: created });
@@ -314,56 +340,76 @@ membershipRouter.post(
         return;
       }
 
-      db.prepare(
-        `INSERT INTO membership_decisions (id, application_id, decision, decided_by, board_resolution_ref, written_notice)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      ).run(uuid(), app.id, decision, req.authUser!.id, boardResolutionRef, writtenNotice);
-
-      let membershipNumber: string | null = null;
-      let cardSerial: string | null = null;
-
-      if (decision === 'APPROVED') {
-        const result = activateMemberFromApplication(app, req.authUser!.id, boardResolutionRef);
-        membershipNumber = result.membershipNumber;
-        cardSerial = result.cardSerial;
-        db.prepare(
-          `UPDATE membership_applications SET status = 'ACTIVE', updated_at = datetime('now') WHERE id = ?`
-        ).run(app.id);
-      } else {
-        const appealDays = getSettingNumber('bylaws_appeal_deadline_days', 15);
-        const appealDeadline = new Date(Date.now() + appealDays * 86_400_000).toISOString();
-        db.prepare(
-          `UPDATE membership_applications SET status = 'REJECTED', appeal_deadline_at = ?, updated_at = datetime('now') WHERE id = ?`
-        ).run(appealDeadline, app.id);
+      const idem = checkIdempotencyKey(req.header('Idempotency-Key'), `membership:decide:${app.id}`, req.authUser!.id);
+      if (idem.hit) {
+        res.status(idem.statusCode).json(idem.body);
+        return;
       }
 
-      db.prepare(
-        `INSERT INTO notifications (id, user_id, title, message) VALUES (?, ?, ?, ?)`
-      ).run(
-        uuid(),
-        app.user_id,
-        `Board Membership Decision: ${decision}`,
-        writtenNotice + (membershipNumber ? ` Assigned Membership ID: ${membershipNumber}.` : '')
-      );
+      const payload = withTransaction(() => {
+        db.prepare(
+          `INSERT INTO membership_decisions (id, application_id, decision, decided_by, board_resolution_ref, written_notice)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(uuid(), app.id, decision, req.authUser!.id, boardResolutionRef, writtenNotice);
 
-      await dispatchInstitutionalEmail({
-        to: app.email,
-        templateName: `MEMBERSHIP_${decision}`,
-        subject: `PPLA Official Written Notice — Membership ${decision}`,
-        textBody: writtenNotice,
+        let membershipNumber: string | null = null;
+        let cardSerial: string | null = null;
+
+        if (decision === 'APPROVED') {
+          const result = activateMemberFromApplication(app, req.authUser!.id, boardResolutionRef);
+          membershipNumber = result.membershipNumber;
+          cardSerial = result.cardSerial;
+          db.prepare(
+            `UPDATE membership_applications SET status = 'ACTIVE', updated_at = datetime('now') WHERE id = ?`
+          ).run(app.id);
+        } else {
+          const appealDays = getSettingNumber('bylaws_appeal_deadline_days', 15);
+          const appealDeadline = new Date(Date.now() + appealDays * 86_400_000).toISOString();
+          db.prepare(
+            `UPDATE membership_applications SET status = 'REJECTED', appeal_deadline_at = ?, updated_at = datetime('now') WHERE id = ?`
+          ).run(appealDeadline, app.id);
+        }
+
+        db.prepare(
+          `INSERT INTO notifications (id, user_id, title, message) VALUES (?, ?, ?, ?)`
+        ).run(
+          uuid(),
+          app.user_id,
+          `Board Membership Decision: ${decision}`,
+          writtenNotice + (membershipNumber ? ` Assigned Membership ID: ${membershipNumber}.` : '')
+        );
+
+        recordAuditLog(
+          req.authUser!.id,
+          req.authUser!.email,
+          `MEMBERSHIP_DECISION_${decision}`,
+          'membership_applications',
+          app.id,
+          `Resolution: ${boardResolutionRef}${membershipNumber ? `, Member ID: ${membershipNumber}` : ''}`,
+          req.ip || null
+        );
+
+        const body = { decision, membershipNumber, cardSerial };
+        saveIdempotencyResult(idem.normalizedKey, `membership:decide:${app.id}`, req.authUser!.id, 200, body);
+        return body;
       });
 
-      recordAuditLog(
-        req.authUser!.id,
-        req.authUser!.email,
-        `MEMBERSHIP_DECISION_${decision}`,
-        'membership_applications',
-        app.id,
-        `Resolution: ${boardResolutionRef}${membershipNumber ? `, Member ID: ${membershipNumber}` : ''}`,
-        req.ip || null
-      );
+      await dispatchInstitutionalEmail({
+        recipientEmail: app.email,
+        templateName: 'MEMBERSHIP_DECISION',
+        subject: `PPLA Official Written Notice — Membership ${decision}`,
+        dedupeKey: `mem-dec:${app.id}:${decision}:${boardResolutionRef}`,
+        htmlBody: buildInstitutionalEmailHtml({
+          heading: `Board Membership Decision: ${decision}`,
+          recipientName: app.applicant_name,
+          bodyLines: [
+            writtenNotice,
+            payload.membershipNumber ? `Official Membership Number: ${payload.membershipNumber}` : '',
+          ].filter(Boolean),
+        }),
+      });
 
-      res.json({ decision, membershipNumber, cardSerial });
+      res.json(payload);
     } catch (err) {
       console.error('Decide application error:', err);
       res.status(500).json({ error: 'Unable to record Board decision.' });
@@ -376,54 +422,55 @@ function activateMemberFromApplication(
   actorId: string,
   reasonRef: string
 ) {
-  const db = getDb();
-  const existing = db.prepare(`SELECT id, membership_number FROM members WHERE user_id = ?`).get(app.user_id) as
-    | { id: string; membership_number: string }
-    | undefined;
-
-  if (existing) {
-    const card = db.prepare(`SELECT card_serial FROM membership_cards WHERE member_id = ? AND revoked = 0`).get(existing.id) as
-      | { card_serial: string }
+  return withTransaction(() => {
+    const db = getDb();
+    const existing = db.prepare(`SELECT id, membership_number FROM members WHERE user_id = ?`).get(app.user_id) as
+      | { id: string; membership_number: string }
       | undefined;
-    return { memberId: existing.id, membershipNumber: existing.membership_number, cardSerial: card?.card_serial || null };
-  }
 
-  const year = new Date().getFullYear();
-  const count = (db.prepare(`SELECT COUNT(*) AS cnt FROM members`).get() as { cnt: number }).cnt + 1;
-  const membershipNumber = `PPLA-${year}-${String(count).padStart(4, '0')}`;
-  const memberId = uuid();
-  const votingEligible = app.category === 'REGULAR' ? 1 : 0;
-  const renewalDue = new Date(Date.now() + 365 * 86_400_000).toISOString();
+    if (existing) {
+      const card = db.prepare(`SELECT card_serial FROM membership_cards WHERE member_id = ? AND revoked = 0`).get(existing.id) as
+        | { card_serial: string }
+        | undefined;
+      return { memberId: existing.id, membershipNumber: existing.membership_number, cardSerial: card?.card_serial || null };
+    }
 
-  db.prepare(
-    `INSERT INTO members (id, user_id, application_id, membership_number, category, branch_id, status, good_standing, voting_eligible, renewal_due_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 1, ?, ?)`
-  ).run(memberId, app.user_id, app.id, membershipNumber, app.category, app.branch_id, votingEligible, renewalDue);
+    const year = new Date().getFullYear();
+    const membershipNumber = nextInstitutionalSequence(`member:${year}`, `PPLA-${year}`, 4);
+    const memberId = uuid();
+    const votingEligible = app.category === 'REGULAR' ? 1 : 0;
+    const renewalDue = new Date(Date.now() + 365 * 86_400_000).toISOString();
 
-  db.prepare(
-    `INSERT INTO membership_status_history (id, member_id, previous_status, new_status, reason, changed_by)
-     VALUES (?, ?, NULL, 'ACTIVE', ?, ?)`
-  ).run(uuid(), memberId, `Approved per ${reasonRef}`, actorId);
-
-  const cardSerial = `CARD-${membershipNumber}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-  db.prepare(
-    `INSERT INTO membership_cards (id, member_id, card_serial, expires_at) VALUES (?, ?, ?, ?)`
-  ).run(uuid(), memberId, cardSerial, renewalDue);
-
-  const roleCode =
-    app.category === 'REGULAR'
-      ? 'REGULAR_MEMBER'
-      : app.category === 'HONORARY'
-        ? 'HONORARY_MEMBER'
-        : 'YOUTH_PARTICIPANT';
-  const roleRow = db.prepare(`SELECT id FROM roles WHERE code = ?`).get(roleCode) as { id: string } | undefined;
-  if (roleRow) {
     db.prepare(
-      `INSERT OR IGNORE INTO user_roles (id, user_id, role_id, granted_by, appointment_reference) VALUES (?, ?, ?, ?, ?)`
-    ).run(uuid(), app.user_id, roleRow.id, actorId, `BOARD_APPROVAL_${reasonRef}`);
-  }
+      `INSERT INTO members (id, user_id, application_id, membership_number, category, branch_id, status, good_standing, voting_eligible, renewal_due_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 1, ?, ?)`
+    ).run(memberId, app.user_id, app.id, membershipNumber, app.category, app.branch_id, votingEligible, renewalDue);
 
-  return { memberId, membershipNumber, cardSerial };
+    db.prepare(
+      `INSERT INTO membership_status_history (id, member_id, previous_status, new_status, reason, changed_by)
+       VALUES (?, ?, NULL, 'ACTIVE', ?, ?)`
+    ).run(uuid(), memberId, `Approved per ${reasonRef}`, actorId);
+
+    const cardSerial = `CARD-${membershipNumber}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    db.prepare(
+      `INSERT INTO membership_cards (id, member_id, card_serial, expires_at) VALUES (?, ?, ?, ?)`
+    ).run(uuid(), memberId, cardSerial, renewalDue);
+
+    const roleCode =
+      app.category === 'REGULAR'
+        ? 'REGULAR_MEMBER'
+        : app.category === 'HONORARY'
+          ? 'HONORARY_MEMBER'
+          : 'YOUTH_PARTICIPANT';
+    const roleRow = db.prepare(`SELECT id FROM roles WHERE code = ?`).get(roleCode) as { id: string } | undefined;
+    if (roleRow) {
+      db.prepare(
+        `INSERT OR IGNORE INTO user_roles (id, user_id, role_id, granted_by, appointment_reference) VALUES (?, ?, ?, ?, ?)`
+      ).run(uuid(), app.user_id, roleRow.id, actorId, `BOARD_APPROVAL_${reasonRef}`);
+    }
+
+    return { memberId, membershipNumber, cardSerial };
+  });
 }
 
 // Submit Appeal on Rejected Application
@@ -493,33 +540,36 @@ membershipRouter.post(
         return;
       }
 
-      db.prepare(
-        `UPDATE membership_appeals SET status = ?, resolution_notes = ?, resolved_by = ?, resolved_at = datetime('now') WHERE id = ?`
-      ).run(outcome, resolutionNotes, req.authUser!.id, appeal.id);
+      const membershipNumber = withTransaction(() => {
+        db.prepare(
+          `UPDATE membership_appeals SET status = ?, resolution_notes = ?, resolved_by = ?, resolved_at = datetime('now') WHERE id = ?`
+        ).run(outcome, resolutionNotes, req.authUser!.id, appeal.id);
 
-      let membershipNumber: string | null = null;
-      if (outcome === 'UPHELD') {
-        const app = db.prepare(`SELECT * FROM membership_applications WHERE id = ?`).get(appeal.application_id) as {
-          id: string;
-          user_id: string;
-          category: MembershipCategory;
-          branch_id: string | null;
-        };
-        const activated = activateMemberFromApplication(app, req.authUser!.id, `APPEAL_UPHELD_${appeal.id}`);
-        membershipNumber = activated.membershipNumber;
-        db.prepare(`UPDATE membership_applications SET status = 'ACTIVE', updated_at = datetime('now') WHERE id = ?`).run(app.id);
-      } else {
-        db.prepare(`UPDATE membership_applications SET status = 'REJECTED', updated_at = datetime('now') WHERE id = ?`).run(appeal.application_id);
-      }
+        let assignedNum: string | null = null;
+        if (outcome === 'UPHELD') {
+          const app = db.prepare(`SELECT * FROM membership_applications WHERE id = ?`).get(appeal.application_id) as {
+            id: string;
+            user_id: string;
+            category: MembershipCategory;
+            branch_id: string | null;
+          };
+          const activated = activateMemberFromApplication(app, req.authUser!.id, `APPEAL_UPHELD_${appeal.id}`);
+          assignedNum = activated.membershipNumber;
+          db.prepare(`UPDATE membership_applications SET status = 'ACTIVE', updated_at = datetime('now') WHERE id = ?`).run(app.id);
+        } else {
+          db.prepare(`UPDATE membership_applications SET status = 'REJECTED', updated_at = datetime('now') WHERE id = ?`).run(appeal.application_id);
+        }
 
-      db.prepare(`INSERT INTO notifications (id, user_id, title, message) VALUES (?, ?, ?, ?)`).run(
-        uuid(),
-        appeal.appellant_id,
-        `Membership Appeal ${outcome}`,
-        resolutionNotes + (membershipNumber ? ` Membership ID: ${membershipNumber}.` : '')
-      );
+        db.prepare(`INSERT INTO notifications (id, user_id, title, message) VALUES (?, ?, ?, ?)`).run(
+          uuid(),
+          appeal.appellant_id,
+          `Membership Appeal ${outcome}`,
+          resolutionNotes + (assignedNum ? ` Membership ID: ${assignedNum}.` : '')
+        );
 
-      recordAuditLog(req.authUser!.id, req.authUser!.email, `MEMBERSHIP_APPEAL_${outcome}`, 'membership_appeals', appeal.id, resolutionNotes, req.ip || null);
+        recordAuditLog(req.authUser!.id, req.authUser!.email, `MEMBERSHIP_APPEAL_${outcome}`, 'membership_appeals', appeal.id, resolutionNotes, req.ip || null);
+        return assignedNum;
+      });
       res.json({ outcome, membershipNumber });
     } catch (err) {
       console.error('Resolve appeal error:', err);
@@ -709,30 +759,41 @@ membershipRouter.post(
         return;
       }
 
-      let receiptNumber: string | null = null;
-      if (status === 'PAID' && amount > 0) {
-        const count = (db.prepare(`SELECT COUNT(*) AS cnt FROM receipts`).get() as { cnt: number }).cnt + 1;
-        receiptNumber = `PPLA-OR-${fiscalYear}-${String(count).padStart(4, '0')}`;
-        db.prepare(
-          `INSERT INTO receipts (id, receipt_number, payer_name, receipt_type, amount, purpose, issued_by)
-           VALUES (?, ?, ?, 'MEMBERSHIP_DUES', ?, ?, ?)`
-        ).run(uuid(), receiptNumber, member.member_name || 'PPLA Member', amount, `Membership Dues FY ${fiscalYear}`, req.authUser!.id);
-
-        const genAcct = db.prepare(`SELECT id FROM financial_accounts WHERE account_code = '1000-GEN'`).get() as { id: string } | undefined;
-        db.prepare(
-          `INSERT INTO contributions (id, account_id, contributor_name, member_id, contribution_type, amount, reference_number, recorded_by)
-           VALUES (?, ?, ?, ?, 'DUES', ?, ?, ?)`
-        ).run(uuid(), genAcct?.id || null, member.member_name || 'PPLA Member', memberId, amount, receiptNumber, req.authUser!.id);
+      const idem = checkIdempotencyKey(req.header('Idempotency-Key'), 'membership:dues', req.authUser!.id);
+      if (idem.hit) {
+        res.status(idem.statusCode).json(idem.body);
+        return;
       }
 
-      const id = uuid();
-      db.prepare(
-        `INSERT INTO membership_dues (id, member_id, fiscal_year, amount, status, receipt_number, paid_at, recorded_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, memberId, fiscalYear, amount, status, receiptNumber, status === 'PAID' ? new Date().toISOString() : null, req.authUser!.id);
+      const exactAmount = fromCentavos(toCentavos(amount));
+      const payload = withTransaction(() => {
+        let receiptNumber: string | null = null;
+        if (status === 'PAID' && exactAmount > 0) {
+          receiptNumber = nextInstitutionalSequence(`receipt:${fiscalYear}`, `PPLA-OR-${fiscalYear}`, 4);
+          db.prepare(
+            `INSERT INTO receipts (id, receipt_number, payer_name, receipt_type, amount, purpose, issued_by)
+             VALUES (?, ?, ?, 'MEMBERSHIP_DUES', ?, ?, ?)`
+          ).run(uuid(), receiptNumber, member.member_name || 'PPLA Member', exactAmount, `Membership Dues FY ${fiscalYear}`, req.authUser!.id);
 
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'MEMBERSHIP_DUES_RECORDED', 'membership_dues', id, `FY ${fiscalYear} PHP ${amount} (${status})`, req.ip || null);
-      res.status(201).json({ id, receiptNumber });
+          const genAcct = db.prepare(`SELECT id FROM financial_accounts WHERE account_code = '1000-GEN'`).get() as { id: string } | undefined;
+          db.prepare(
+            `INSERT INTO contributions (id, account_id, contributor_name, member_id, contribution_type, amount, reference_number, recorded_by)
+             VALUES (?, ?, ?, ?, 'DUES', ?, ?, ?)`
+          ).run(uuid(), genAcct?.id || null, member.member_name || 'PPLA Member', memberId, exactAmount, receiptNumber, req.authUser!.id);
+        }
+
+        const id = uuid();
+        db.prepare(
+          `INSERT INTO membership_dues (id, member_id, fiscal_year, amount, status, receipt_number, paid_at, recorded_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(id, memberId, fiscalYear, exactAmount, status, receiptNumber, status === 'PAID' ? new Date().toISOString() : null, req.authUser!.id);
+
+        recordAuditLog(req.authUser!.id, req.authUser!.email, 'MEMBERSHIP_DUES_RECORDED', 'membership_dues', id, `FY ${fiscalYear} PHP ${exactAmount.toFixed(2)} (${status})`, req.ip || null);
+        const body = { id, receiptNumber };
+        saveIdempotencyResult(idem.normalizedKey, 'membership:dues', req.authUser!.id, 201, body);
+        return body;
+      });
+      res.status(201).json(payload);
     } catch (err) {
       console.error('Record dues error:', err);
       res.status(500).json({ error: 'Unable to record membership dues.' });

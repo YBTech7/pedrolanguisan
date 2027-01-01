@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Shield, Database, Download, Megaphone, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Shield, Database, Download, Megaphone, CheckCircle2, AlertCircle, Lock, RefreshCw } from 'lucide-react';
 import { apiRequest, formatDate, formatPhp } from '../lib/api.ts';
-import type { AuthUser, IntegrationStatus } from '../shared/types.ts';
+import type { AuthUser, BackupArtifactSummary, DatabaseHealthStatus, IntegrationStatus } from '../shared/types.ts';
 import { InlineMeta, StatusLabel } from '../components/BrandElements.tsx';
 
 interface ExecutiveAdminPortalProps {
@@ -13,11 +13,13 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
   const [tab, setTab] = useState<'dashboard' | 'roles' | 'settings' | 'announcements' | 'compliance' | 'audit'>('dashboard');
   const [metrics, setMetrics] = useState<any>(null);
   const [integrations, setIntegrations] = useState<IntegrationStatus | null>(null);
+  const [dbHealth, setDbHealth] = useState<DatabaseHealthStatus | null>(null);
   const [usersData, setUsersData] = useState<{ users: any[]; allRoles: any[] }>({ users: [], allRoles: [] });
   const [settingsRows, setSettingsRows] = useState<any[]>([]);
   const [settingsDraft, setSettingsDraft] = useState<Record<string, string>>({});
   const [compliance, setCompliance] = useState<any>({ records: [], inquiries: [], emailLogs: [] });
   const [auditData, setAuditData] = useState<any>({ auditLogs: [], securityEvents: [] });
+  const [backupArtifacts, setBackupArtifacts] = useState<any[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -39,6 +41,8 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
   const canPublish = user.permissions.includes('content:publish');
   const canAudit = user.permissions.includes('audit:view');
   const canCompliance = user.permissions.includes('compliance:manage') || canAudit;
+  const canExportSanitized = user.permissions.includes('backup:export_sanitized');
+  const canExportFull = user.permissions.includes('backup:export_encrypted_full');
 
   const loadDashboard = async () => {
     setError('');
@@ -62,8 +66,18 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
         setCompliance(cRes);
       }
       if (canAudit) {
-        const aRes = await apiRequest<any>('/admin/audit-logs');
+        const [aRes, healthRes] = await Promise.all([
+          apiRequest<any>('/admin/audit-logs'),
+          apiRequest<DatabaseHealthStatus>('/admin/db-health').catch(() => null),
+        ]);
         setAuditData(aRes);
+        if (healthRes) setDbHealth(healthRes);
+      }
+      if (canExportSanitized || canExportFull) {
+        const artRes = await apiRequest<{ artifacts: any[] }>('/admin/backup/artifacts').catch(
+          () => ({ artifacts: [] })
+        );
+        setBackupArtifacts(artRes.artifacts || []);
       }
     } catch (err: any) {
       setError(err.message || 'Unable to load administrative data.');
@@ -141,6 +155,25 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
     } catch (err: any) { setError(err.message); }
   };
 
+  const handleToggleUserStatus = async (targetId: string, nextActive: boolean) => {
+    setError('');
+    try {
+      await apiRequest(`/admin/users/${targetId}/status`, {
+        method: 'PATCH',
+        body: {
+          isActive: nextActive,
+          reason: nextActive ? 'Account reactivated by authorized administrator' : 'Account deactivated by authorized administrator',
+        },
+      });
+      setNotice(
+        nextActive
+          ? 'Account reactivated and logged in audit trail.'
+          : 'Account deactivated and all active sessions revoked immediately.'
+      );
+      await loadDashboard();
+    } catch (err: any) { setError(err.message); }
+  };
+
   const handleExportBackup = async () => {
     setError('');
     try {
@@ -149,10 +182,41 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ppla-verified-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `ppla-sanitized-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice(`Verified backup exported (SQLite Integrity Check: ${res.integrityCheck}).`);
+      setNotice(`Privacy-sanitized backup exported (SQLite Integrity Check: ${res.integrityCheck}).`);
+      await loadDashboard();
+    } catch (err: any) { setError(err.message); }
+  };
+
+  const handleCreateCustodianBackup = async (mode: 'SANITIZED_JSON' | 'ENCRYPTED_FULL_CUSTODIAN') => {
+    setError('');
+    try {
+      const res = await apiRequest<{ id: string; backupType: string; sha256Checksum: string; isEncrypted: boolean }>(
+        '/admin/backup/create',
+        { method: 'POST', body: { mode } }
+      );
+      setNotice(
+        `${res.backupType} snapshot created (${res.isEncrypted ? 'AES-256-GCM encrypted' : 'RA 10173 sanitized'}, SHA-256: ${res.sha256Checksum.slice(0, 16)}…).`
+      );
+      await loadDashboard();
+    } catch (err: any) { setError(err.message); }
+  };
+
+  const handleVerifyBackupRestore = async (backupId: string) => {
+    setError('');
+    try {
+      const res = await apiRequest<{
+        verified: boolean;
+        isolatedRestoreStatus: string;
+        verifiedTables: number;
+      }>(`/admin/backup/${backupId}/verify-restore`, {
+        method: 'POST',
+      });
+      setNotice(
+        `Restore verification ${res.verified ? 'PASSED' : 'FAILED'}: ${res.isolatedRestoreStatus} across ${res.verifiedTables} tables in isolated verification database.`
+      );
       await loadDashboard();
     } catch (err: any) { setError(err.message); }
   };
@@ -227,35 +291,52 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
           </div>
 
           {integrations && (
-            <div className="p-5 bg-[#F2E8D5] border border-[#C6A15B]/45 space-y-3">
+            <div className="p-5 bg-[#F2E8D5] border border-[#C6A15B]/45 space-y-4">
               <h2 className="font-heading text-base text-[#5A1026] flex items-center gap-2">
                 <Database className="w-4 h-4 text-[#C6A15B]" />
                 External Service Integration Readiness (Environment-Verified)
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 bg-white border border-[#79533C]/15">
-                  <div className="text-[#79533C]">Primary Local SQLite Engine</div>
-                  <div className="font-semibold text-[#166534] mt-0.5">Active (Relational FK Enforced)</div>
-                </div>
-                <div className="p-3 bg-white border border-[#79533C]/15">
-                  <div className="text-[#79533C]">Supabase PostgreSQL</div>
-                  <div className={`font-semibold mt-0.5 ${integrations.supabaseConfigured ? 'text-[#166534]' : 'text-[#92400E]'}`}>
-                    {integrations.supabaseConfigured ? 'Env Configured' : 'Not Configured (SQL Migrations Ready)'}
-                  </div>
-                </div>
-                <div className="p-3 bg-white border border-[#79533C]/15">
-                  <div className="text-[#79533C]">Resend Transactional Email</div>
-                  <div className={`font-semibold mt-0.5 ${integrations.resendConfigured ? 'text-[#166534]' : 'text-[#92400E]'}`}>
-                    {integrations.resendConfigured ? 'API Key Configured' : 'Not Configured (Logged Locally)'}
-                  </div>
-                </div>
-                <div className="p-3 bg-white border border-[#79533C]/15">
-                  <div className="text-[#79533C]">Live Payment Withdrawals</div>
-                  <div className="font-semibold text-[#92400E] mt-0.5">
-                    {integrations.livePaymentsEnabled ? 'Enabled' : 'Safely Disabled'}
-                  </div>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                {[
+                  ['Primary Database Engine', integrations.databaseState || 'OPERATIONAL', 'SQLite FK + WAL active'],
+                  ['Supabase / PostgreSQL', integrations.supabaseState || (integrations.supabaseConfigured ? 'CONFIGURED' : 'NOT CONFIGURED'), 'Migrations 001–003 ready'],
+                  ['Resend Transactional Email', integrations.resendState || (integrations.resendConfigured ? 'CONFIGURED' : 'NOT CONFIGURED'), 'Logs locally when unconfigured'],
+                  ['Custodian Backup Encryption', integrations.backupEncryptionState || 'NOT CONFIGURED', 'AES-256-GCM fail-closed'],
+                  ['Live Payment Withdrawals', integrations.paymentGatewayState || 'NOT CONFIGURED', 'Safely disabled pending banking'],
+                ].map(([title, state, hint]) => {
+                  const isGood = state === 'OPERATIONAL' || state === 'CONNECTED' || state === 'CONFIGURED';
+                  return (
+                    <div key={title} className="p-3 bg-white border border-[#79533C]/15">
+                      <div className="text-[#79533C]">{title}</div>
+                      <div className={`font-semibold mt-0.5 ${isGood ? 'text-[#166534]' : 'text-[#92400E]'}`}>
+                        {state}
+                      </div>
+                      <div className="text-[11px] text-[#79533C] mt-0.5">{hint}</div>
+                    </div>
+                  );
+                })}
               </div>
+
+              {dbHealth && (
+                <div className="p-3.5 bg-white border border-[#79533C]/20 text-xs flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <strong className="text-[#5A1026]">Database Health:</strong>{' '}
+                    SQLite Integrity <span className="font-mono">{dbHealth.sqliteIntegrity}</span> ·{' '}
+                    Schema Migrations Applied: <span className="font-mono">{dbHealth.appliedMigrations.length}</span> ·{' '}
+                    PostgreSQL:{' '}
+                    <span className="font-mono">
+                      {dbHealth.postgresConfigured
+                        ? dbHealth.postgresConnected
+                          ? 'CONNECTED'
+                          : 'FAILED'
+                        : 'NOT CONFIGURED'}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-[#79533C] font-mono">
+                    {dbHealth.appliedMigrations.map((m) => m.version).join(', ')}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -300,8 +381,10 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
                 <tr className="bg-[#F2E8D5] text-[#390B19] border-b border-[#79533C]/20">
                   <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Email (Masked if no PII Role)</th>
+                  <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">MFA</th>
                   <th className="py-3 px-4">Assigned Institutional Roles</th>
+                  {canAssignRoles && <th className="py-3 px-4 text-right">Session Control</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#79533C]/15">
@@ -309,10 +392,28 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
                   <tr key={u.id}>
                     <td className="py-3 px-4 font-medium">{u.firstName} {u.lastName}</td>
                     <td className="py-3 px-4 font-mono text-[11px]">{u.email}</td>
+                    <td className="py-3 px-4">
+                      <StatusLabel status={u.isActive ? 'ACTIVE' : 'SUSPENDED'} />
+                    </td>
                     <td className="py-3 px-4">{u.mfaEnabled ? 'Active' : 'Off'}</td>
                     <td className="py-3 px-4 text-[#5A1026]">
                       {(u.roles || []).map((r: any) => r.code).join(' · ') || 'None'}
                     </td>
+                    {canAssignRoles && (
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {u.id !== user.id && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleUserStatus(u.id, !u.isActive)}
+                            className={`text-xs font-medium hover:underline ${
+                              u.isActive ? 'text-[#991B1B]' : 'text-[#166534]'
+                            }`}
+                          >
+                            {u.isActive ? 'Deactivate' : 'Reactivate'}
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -424,13 +525,94 @@ export const ExecutiveAdminPortal: React.FC<ExecutiveAdminPortalProps> = ({ user
       {/* TAB 6: IMMUTABLE AUDIT TRAIL, SECURITY EVENTS & VERIFIED BACKUP */}
       {tab === 'audit' && canAudit && (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-[#F2E8D5] border border-[#C6A15B]/45">
-            <div className="text-xs text-[#242020]">
-              <strong className="text-[#5A1026]">Database Integrity &amp; Backup Export:</strong> Runs SQLite <code className="font-mono">PRAGMA integrity_check</code> and exports a verified JSON archival snapshot.
+          <div className="p-5 bg-[#F2E8D5] border border-[#C6A15B]/45 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="text-xs text-[#242020] max-w-2xl space-y-1">
+                <div className="font-semibold text-[#5A1026]">
+                  RA 10173 Privacy-Separated Institutional Backups &amp; Isolated Restore Verification
+                </div>
+                <p className="leading-relaxed text-[#242020]/85">
+                  Backup export is strictly separated from technical System Administration. Sanitized backups mask unconsented living ancestors and exclude confidential archival drafts. Full custodian backups require President or Data Protection Officer authorization and AES-256-GCM encryption via <code className="font-mono">PPLA_BACKUP_ENCRYPTION_KEY</code>.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {canExportSanitized && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleExportBackup}
+                      className="px-3.5 py-2 bg-[#5A1026] text-[#F2E8D5] text-xs font-medium inline-flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Download Sanitized Backup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCreateCustodianBackup('SANITIZED_JSON')}
+                      className="px-3.5 py-2 border border-[#5A1026] text-[#5A1026] bg-white text-xs font-medium"
+                    >
+                      Store Sanitized Snapshot
+                    </button>
+                  </>
+                )}
+                {canExportFull && (
+                  <button
+                    type="button"
+                    onClick={() => handleCreateCustodianBackup('ENCRYPTED_FULL_CUSTODIAN')}
+                    className="px-3.5 py-2 bg-[#390B19] text-[#DFC389] border border-[#C6A15B] text-xs font-medium inline-flex items-center gap-1.5"
+                  >
+                    <Lock className="w-3.5 h-3.5" /> Create Encrypted Custodian Backup
+                  </button>
+                )}
+              </div>
             </div>
-            <button type="button" onClick={handleExportBackup} className="px-4 py-2 bg-[#5A1026] text-[#F2E8D5] text-xs font-medium inline-flex items-center gap-1.5">
-              <Download className="w-3.5 h-3.5" /> Export Verified Backup
-            </button>
+
+            {!canExportSanitized && !canExportFull && (
+              <div className="p-3 bg-white border border-[#79533C]/20 text-xs text-[#79533C]">
+                Your current role grants audit-log read visibility only. Institutional backup export is restricted to authorized Data Custodians (President, Data Protection Officer, or Audit Committee).
+              </div>
+            )}
+
+            {backupArtifacts.length > 0 && (
+              <div className="bg-white border border-[#79533C]/20 overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#FAF6EE] text-[#390B19] border-b border-[#79533C]/20">
+                      <th className="py-2.5 px-3">Mode</th>
+                      <th className="py-2.5 px-3">Integrity &amp; Checksum</th>
+                      <th className="py-2.5 px-3">Restore Verification</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#79533C]/15">
+                    {backupArtifacts.map((b) => (
+                      <tr key={b.id}>
+                        <td className="py-2.5 px-3 font-medium">
+                          {b.backup_type} {b.is_encrypted ? '(AES-256-GCM)' : '(Sanitized JSON)'}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-[#79533C]">
+                          {b.integrity_status} · {String(b.sha256_checksum || '').slice(0, 14)}…
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <StatusLabel status={b.last_verify_result || 'PENDING'} />
+                          {b.last_verified_at && (
+                            <span className="text-[11px] text-[#79533C] ml-2">{formatDate(b.last_verified_at)}</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyBackupRestore(b.id)}
+                            className="text-xs text-[#5A1026] hover:underline inline-flex items-center gap-1"
+                          >
+                            <RefreshCw className="w-3 h-3" /> Verify Restore
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

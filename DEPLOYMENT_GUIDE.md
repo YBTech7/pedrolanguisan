@@ -17,13 +17,17 @@ Copy `.env.example` to your platform's secret manager (never commit `.env` to Gi
 | Variable | Required | Purpose |
 | :--- | :--- | :--- |
 | `APP_URL` | Recommended | Public HTTPS origin of the PPLA platform. |
+| `VITE_API_BASE_URL` | Optional (`/api`) | Optional external API base URL when serving frontend and API on separate origins. |
+| `PPLA_ALLOWED_ORIGINS` | Cross-origin prod | Comma-separated allowlist of permitted browser origins for `/api/*` CORS. |
 | `PORT` | Optional (`3000`) | HTTP listen port for `server.ts`. |
-| `NODE_ENV` | Production (`production`) | Serves pre-built static assets from `/dist` instead of Vite dev middleware. |
+| `NODE_ENV` | Production (`production`) | Serves pre-built static assets from `/dist` and enforces strict production checks. |
 | `PPLA_SQLITE_PATH` | Optional | Absolute path to persistent SQLite file (default `./data/ppla.sqlite`). |
-| `PPLA_SESSION_SECRET` | Recommended | High-entropy server secret for token/crypto hardening. |
-| `PPLA_ADMIN_PASSCODE` | Optional | If set, allows authorized re-commissioning via `/api/auth/bootstrap` even after the first user exists; leave unset to permanently lock bootstrap after first run. |
-| `DATABASE_URL` / `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Managed Postgres only | Connection settings for external PostgreSQL/Supabase migration. |
-| `RESEND_API_KEY` & `PPLA_EMAIL_FROM` | Production email | Enables live transactional email delivery via Resend API. |
+| `PPLA_SESSION_SECRET` | Required in prod | High-entropy server secret (min. 24 chars) for session HMAC & MFA secret encryption. |
+| `PPLA_BACKUP_ENCRYPTION_KEY` | Required for full backups | High-entropy key (min. 24 chars) for AES-256-GCM encrypted full custodian backups. |
+| `PPLA_ADMIN_PASSCODE` | Required in prod | Passcode (min. 12 chars) authorizing one-time initial commissioning before database locks permanently once first user exists. |
+| `PPLA_ENFORCE_OFFICER_MFA` | Optional (`false`) | Set to `true` after officer MFA enrollment to require MFA on privileged officer sign-ins. |
+| `DATABASE_URL` / `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Managed Postgres only | Connection settings for external PostgreSQL/Supabase migration and live `/api/ready` checks. |
+| `RESEND_API_KEY` & `PPLA_EMAIL_FROM` | Production email | Enables live transactional email delivery via Resend API with retry & deduplication. |
 | `PPLA_PAYMENT_GATEWAY_PROVIDER` & `PPLA_PAYMENT_GATEWAY_SECRET` | Only after bank approval | Unlocks live payment gateway capability after Board authorization. |
 
 ---
@@ -31,13 +35,13 @@ Copy `.env.example` to your platform's secret manager (never commit `.env` to Gi
 ## 3. Build, Test & Run Procedure
 
 ```bash
-# Install production + build dependencies
-npm ci
+# Install dependencies matching repository bun.lock
+bun install --frozen-lockfile
 
-# Run automated verification suite before release
+# Run automated 18-scenario verification & security suite
 npm test
 
-# Type-check and build optimized client bundle into /dist
+# Type-check and build optimized code-split client bundle into /dist
 npm run lint
 npm run build
 
@@ -49,19 +53,21 @@ NODE_ENV=production npm start
 
 ## 4. PostgreSQL / Supabase Migration Steps
 
-When migrating to managed PostgreSQL / Supabase:
+When migrating to managed PostgreSQL / Supabase, apply all three reconciled migrations in order:
 
 ```bash
 psql "$DATABASE_URL" -f db/migrations/001_initial_schema.sql
 psql "$DATABASE_URL" -f db/migrations/002_rls_policies.sql
+psql "$DATABASE_URL" -f db/migrations/003_security_atomicity_and_sequences.sql
 ```
 
-Verify that Row-Level Security (`RLS`) is active on all sensitive tables (`users`, `user_profiles`, `membership_applications`, `members`, `ancestors`, `living_person_consents`, `heritage_records`, `expenses`, `disbursements`, `ballots`, `audit_logs`) before exposing any direct database client.
+Verify that Row-Level Security (`RLS`) is active on all sensitive tables (`users`, `user_profiles`, `membership_applications`, `members`, `ancestors`, `living_person_consents`, `heritage_records`, `expenses`, `disbursements`, `ballots`, `audit_logs`, `mfa_recovery_codes`, `backup_artifacts`, `idempotency_keys`) and verify `/api/ready` returns `200 OK` with `postgresConnected: true`.
 
 ---
 
 ## 5. Backup & Recovery Operations
 
-1. **Application Snapshot Export**: Authorized officers (`system:configure` or `audit:view`) can export an integrity-checked JSON institutional snapshot via `GET /api/admin/backup/export` (runs `PRAGMA integrity_check` automatically).
-2. **Database File Backup**: Schedule encrypted daily backups of `./data/ppla.sqlite` (using SQLite online backup or WAL-safe snapshots) or automated PITR snapshots on managed PostgreSQL.
-3. **Recovery Drill**: Periodically restore a backup into a staging environment and run `npm test` + `GET /api/health` to verify data integrity.
+1. **Privacy-Sanitized Export**: Authorized Data Custodians holding `backup:export_sanitized` (President, Data Protection Officer, or Audit Committee — strictly denied to pure `SYSTEM_ADMINISTRATOR`) can download RA 10173-sanitized JSON snapshots via `GET /api/admin/backup/export`.
+2. **AES-256-GCM Encrypted Custodian Backups**: President or Data Protection Officer (`backup:export_encrypted_full`) can create encrypted full snapshots stored with SHA-256 checksums via `POST /api/admin/backup/create` (`mode: "ENCRYPTED_FULL_CUSTODIAN"`) once `PPLA_BACKUP_ENCRYPTION_KEY` is set.
+3. **Isolated Restore Verification**: Verify any backup artifact's SHA-256 checksum, AES-256-GCM decryption, row counts, and isolated `:memory:` SQLite integrity via `POST /api/admin/backup/:id/verify-restore` without touching live data.
+4. **Database File Backup**: Schedule encrypted daily backups of `./data/ppla.sqlite` or automated PITR snapshots on managed PostgreSQL, and verify `/api/ready` after recovery drills.

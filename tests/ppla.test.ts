@@ -16,7 +16,8 @@ delete process.env.RESEND_API_KEY;
 delete process.env.PPLA_PAYMENT_GATEWAY_SECRET;
 
 import { createApp } from '../server.ts';
-import { resetDbConnectionForTests } from '../src/server/db.ts';
+import { getDb, resetDbConnectionForTests } from '../src/server/db.ts';
+import { generateTotpCode } from '../src/server/security.ts';
 
 let server: http.Server;
 let baseUrl = '';
@@ -24,15 +25,17 @@ let baseUrl = '';
 interface ApiResponse<T = Record<string, unknown>> {
   status: number;
   data: T;
+  headers: Headers;
 }
 
 async function api<T = Record<string, unknown>>(
   method: string,
   route: string,
   body?: unknown,
-  token?: string
+  token?: string,
+  extraHeaders?: Record<string, string>
 ): Promise<ApiResponse<T>> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(extraHeaders || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -48,7 +51,7 @@ async function api<T = Record<string, unknown>>(
   } catch {
     data = { raw: text };
   }
-  return { status: res.status, data: data as T };
+  return { status: res.status, data: data as T, headers: res.headers };
 }
 
 before(async () => {
@@ -169,7 +172,8 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     assert.equal(noConsent.status, 400);
 
     const reg = await api<{
-      token: string;
+      token?: string;
+      verificationRequired: boolean;
       user: { id: string; emailVerified: boolean; roles: string[] };
       verificationCodePreview: string;
     }>('POST', '/api/auth/register', {
@@ -182,22 +186,35 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       privacyConsent: true,
     });
     assert.equal(reg.status, 201);
+    assert.equal(reg.data.token, undefined, 'Unverified accounts must NOT receive an operational session token');
+    assert.equal(reg.data.verificationRequired, true);
     assert.equal(reg.data.user.emailVerified, false);
     assert.ok(reg.data.verificationCodePreview);
     applicantUserId = reg.data.user.id;
 
-    // Verify email
-    const verify = await api<{ verified: boolean; user: { emailVerified: boolean } }>('POST', '/api/auth/verify-email', {
-      code: reg.data.verificationCodePreview,
+    // Unverified login MUST be rejected with 403 EMAIL_VERIFICATION_REQUIRED (F-002)
+    const unverifiedLogin = await api<{ code: string }>('POST', '/api/auth/login', {
+      email: 'applicant.one@example.test',
+      password: 'ApplicantPass!2027',
     });
+    assert.equal(unverifiedLogin.status, 403);
+    assert.equal(unverifiedLogin.data.code, 'EMAIL_VERIFICATION_REQUIRED');
+
+    // Verify email -> unlocks fresh authenticated session token
+    const verify = await api<{ verified: boolean; token: string; user: { emailVerified: boolean } }>(
+      'POST',
+      '/api/auth/verify-email',
+      { code: reg.data.verificationCodePreview }
+    );
     assert.equal(verify.status, 200);
     assert.equal(verify.data.verified, true);
     assert.equal(verify.data.user.emailVerified, true);
+    assert.ok(verify.data.token, 'Email verification must issue an operational session token');
 
     // Logout revokes token
-    const logout = await api('POST', '/api/auth/logout', undefined, reg.data.token);
+    const logout = await api('POST', '/api/auth/logout', undefined, verify.data.token);
     assert.equal(logout.status, 200);
-    const meAfterLogout = await api('GET', '/api/auth/me', undefined, reg.data.token);
+    const meAfterLogout = await api('GET', '/api/auth/me', undefined, verify.data.token);
     assert.equal(meAfterLogout.status, 401);
 
     // Password recovery workflow
@@ -230,8 +247,8 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
   });
 
   it('4. Strict Role Separation: Pure System Administrator is denied governance, financial approval, membership decisions, voting, and self-escalation', async () => {
-    // Register a separate user and grant ONLY SYSTEM_ADMINISTRATOR
-    const regSys = await api<{ token: string; user: { id: string } }>('POST', '/api/auth/register', {
+    // Register a separate user, verify email, and grant ONLY SYSTEM_ADMINISTRATOR
+    const regSys = await api<{ verificationCodePreview: string; user: { id: string } }>('POST', '/api/auth/register', {
       email: 'pure.sysadmin@example.test',
       password: 'SysAdminPass!2027',
       firstName: 'Technical',
@@ -240,9 +257,13 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     });
     assert.equal(regSys.status, 201);
     sysAdminUserId = regSys.data.user.id;
-    sysAdminToken = regSys.data.token;
+    const verSys = await api<{ token: string }>('POST', '/api/auth/verify-email', {
+      code: regSys.data.verificationCodePreview,
+    });
+    assert.equal(verSys.status, 200);
+    sysAdminToken = verSys.data.token;
 
-    // Revoke APPLICANT and grant SYSTEM_ADMINISTRATOR
+    // Grant SYSTEM_ADMINISTRATOR
     const grantSys = await api(
       'POST',
       `/api/admin/users/${sysAdminUserId}/roles`,
@@ -273,14 +294,18 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     assert.equal(selfEscalate.status, 403);
 
     // Register two additional finance/governance officers for Dual Authorization testing
-    const regOff2 = await api<{ token: string; user: { id: string } }>('POST', '/api/auth/register', {
+    const regOff2 = await api<{ verificationCodePreview: string; user: { id: string } }>('POST', '/api/auth/register', {
       email: 'second.officer@example.test',
       password: 'OfficerTwoPass!2027',
       firstName: 'Second',
       lastName: 'Signatory',
       privacyConsent: true,
     });
-    secondOfficerToken = regOff2.data.token;
+    const verOff2 = await api<{ token: string }>('POST', '/api/auth/verify-email', {
+      code: regOff2.data.verificationCodePreview,
+    });
+    assert.equal(verOff2.status, 200);
+    secondOfficerToken = verOff2.data.token;
     secondOfficerUserId = regOff2.data.user.id;
     await api(
       'POST',
@@ -289,14 +314,18 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       officerToken
     );
 
-    const regOff3 = await api<{ token: string; user: { id: string } }>('POST', '/api/auth/register', {
+    const regOff3 = await api<{ verificationCodePreview: string; user: { id: string } }>('POST', '/api/auth/register', {
       email: 'third.officer@example.test',
       password: 'OfficerThreePass!2027',
       firstName: 'Third',
       lastName: 'Signatory',
       privacyConsent: true,
     });
-    thirdOfficerToken = regOff3.data.token;
+    const verOff3 = await api<{ token: string }>('POST', '/api/auth/verify-email', {
+      code: regOff3.data.verificationCodePreview,
+    });
+    assert.equal(verOff3.status, 200);
+    thirdOfficerToken = verOff3.data.token;
     thirdOfficerUserId = regOff3.data.user.id;
     await api(
       'POST',
@@ -971,5 +1000,411 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     assert.equal(backup.status, 200);
     assert.equal(backup.data.integrityCheck, 'ok');
     assert.equal(backup.data.tableCounts.committees, 9);
+  });
+
+  it('11. Backup Privacy Separation (F-001): SysAdmin denied, living-person PII & confidential records masked/excluded, AES-256-GCM custodian backup & isolated restore verification', async () => {
+    // Pure SysAdmin MUST be denied both sanitized export and custodian backup creation (403)
+    const sysExport = await api('GET', '/api/admin/backup/export', undefined, sysAdminToken);
+    assert.equal(sysExport.status, 403);
+    const sysCreate = await api(
+      'POST',
+      '/api/admin/backup/create',
+      { mode: 'SANITIZED_JSON' },
+      sysAdminToken
+    );
+    assert.equal(sysCreate.status, 403);
+
+    // Create an unconsented living ancestor and a CONFIDENTIAL unpublished heritage record
+    const unconsentedLiving = await api<{ id: string }>(
+      'POST',
+      '/api/genealogy/ancestors',
+      {
+        fullName: 'Secret Unconsented Living Person',
+        branchId,
+        generationLevel: 3,
+        isLiving: true,
+        birthDate: '2001-09-12',
+        birthPlace: 'Private Hometown',
+        visibility: 'PRIVATE',
+      },
+      officerToken
+    );
+    assert.equal(unconsentedLiving.status, 201);
+
+    const confArchive = await api<{ id: string }>(
+      'POST',
+      '/api/heritage/records',
+      {
+        title: 'Confidential Unpublished Manuscript',
+        recordType: 'DOCUMENT',
+        summary: 'Must never appear in sanitized backup export.',
+        classification: 'CONFIDENTIAL',
+      },
+      officerToken
+    );
+    assert.equal(confArchive.status, 201);
+
+    // Sanitized backup export must mask unconsented living person and exclude CONFIDENTIAL/unpublished heritage records
+    const sanitized = await api<{
+      privacySanitized: boolean;
+      snapshot: {
+        ancestors: Array<{ id: string; full_name: string; birth_date?: string; privacy_masked?: boolean }>;
+        heritage_records: Array<{ id: string; classification: string }>;
+      };
+    }>('GET', '/api/admin/backup/export', undefined, officerToken);
+    assert.equal(sanitized.status, 200);
+    assert.equal(sanitized.data.privacySanitized, true);
+    const exportedLiving = sanitized.data.snapshot.ancestors.find((a) => a.id === unconsentedLiving.data.id);
+    assert.ok(exportedLiving);
+    assert.equal(exportedLiving.privacy_masked, true);
+    assert.equal(exportedLiving.birth_date, 'Masked');
+    assert.ok(!exportedLiving.full_name.includes('Secret Unconsented'));
+    assert.equal(
+      sanitized.data.snapshot.heritage_records.some((r) => r.id === confArchive.data.id),
+      false,
+      'Confidential unpublished archive must be excluded from sanitized backup'
+    );
+
+    // Encrypted full custodian backup fails closed (503) when PPLA_BACKUP_ENCRYPTION_KEY is missing
+    delete process.env.PPLA_BACKUP_ENCRYPTION_KEY;
+    const failClosed = await api<{ code: string }>(
+      'POST',
+      '/api/admin/backup/create',
+      { mode: 'ENCRYPTED_FULL_CUSTODIAN' },
+      officerToken
+    );
+    assert.equal(failClosed.status, 503);
+    assert.equal(failClosed.data.code, 'BACKUP_KEY_NOT_CONFIGURED');
+
+    // Configure key -> encrypted full custodian backup succeeds and passes isolated :memory: restore verification
+    process.env.PPLA_BACKUP_ENCRYPTION_KEY = 'TestCustodianEncryptionKey#2027!Secure';
+    const created = await api<{ id: string; isEncrypted: boolean; sha256Checksum: string }>(
+      'POST',
+      '/api/admin/backup/create',
+      { mode: 'ENCRYPTED_FULL_CUSTODIAN' },
+      officerToken
+    );
+    assert.equal(created.status, 201);
+    assert.equal(created.data.isEncrypted, true);
+    assert.equal(created.data.sha256Checksum.length, 64);
+
+    const verifyRestore = await api<{
+      verified: boolean;
+      decryptionVerified: boolean;
+      isolatedRestoreStatus: string;
+    }>(
+      'POST',
+      `/api/admin/backup/${created.data.id}/verify-restore`,
+      {},
+      officerToken
+    );
+    assert.equal(verifyRestore.status, 200);
+    assert.equal(verifyRestore.data.verified, true);
+    assert.equal(verifyRestore.data.decryptionVerified, true);
+    assert.equal(verifyRestore.data.isolatedRestoreStatus, 'VERIFIED_OK');
+    delete process.env.PPLA_BACKUP_ENCRYPTION_KEY;
+  });
+
+  it('12. Pure SysAdmin Third-Party Escalation Lock (F-013): Pure SysAdmin cannot grant restricted governance/financial roles to another user', async () => {
+    const grantOtherPres = await api(
+      'POST',
+      `/api/admin/users/${applicantUserId}/roles`,
+      {
+        roleCode: 'TREASURER',
+        action: 'GRANT',
+        appointmentReference: 'UNAUTHORIZED-THIRD-PARTY-GRANT',
+      },
+      sysAdminToken
+    );
+    assert.equal(grantOtherPres.status, 403);
+  });
+
+  it('13. Financial Concurrency, Atomic Sequences, Centavo Precision, Idempotency Keys & CSV Export (F-004, F-010)', async () => {
+    // 5 concurrent donations must receive 5 strictly unique sequential Official Receipt numbers
+    const concurrentDonations = await Promise.all(
+      [1, 2, 3, 4, 5].map((i) =>
+        api<{ id: string; receiptNumber: string }>(
+          'POST',
+          '/api/finance/donations',
+          { donorName: `Concurrent Donor ${i}`, amount: 100.1, purpose: 'Atomic Sequence Verification' },
+          officerToken
+        )
+      )
+    );
+    for (const r of concurrentDonations) {
+      assert.equal(r.status, 201);
+      assert.match(r.data.receiptNumber, /^PPLA-OR-\d{4}-\d{4}$/);
+    }
+    const receiptSet = new Set(concurrentDonations.map((r) => r.data.receiptNumber));
+    assert.equal(receiptSet.size, 5, 'Every concurrent donation must obtain a unique sequential OR number');
+
+    // Idempotency-Key replay must return the exact same receipt without double-recording income
+    const idemKey = 'test-donation-idem-key-2027-001';
+    const firstCall = await api<{ id: string; receiptNumber: string }>(
+      'POST',
+      '/api/finance/donations',
+      { donorName: 'Idempotent Donor', amount: 0.2, purpose: 'Centavo Precision Check' },
+      officerToken,
+      { 'Idempotency-Key': idemKey }
+    );
+    assert.equal(firstCall.status, 201);
+
+    const replayCall = await api<{ id: string; receiptNumber: string }>(
+      'POST',
+      '/api/finance/donations',
+      { donorName: 'Idempotent Donor', amount: 0.2, purpose: 'Centavo Precision Check' },
+      officerToken,
+      { 'Idempotency-Key': idemKey }
+    );
+    assert.equal(replayCall.status, 201);
+    assert.equal(replayCall.data.id, firstCall.data.id);
+    assert.equal(replayCall.data.receiptNumber, firstCall.data.receiptNumber);
+
+    // Exact centavo arithmetic: 15000 + 5 * 100.10 (500.50) + 0.20 = 15500.70 (zero float drift)
+    const fin = await api<{ statement: { totalDonations: number } }>(
+      'GET',
+      '/api/finance/summary',
+      undefined,
+      officerToken
+    );
+    assert.equal(fin.status, 200);
+    assert.equal(fin.data.statement.totalDonations, 15500.7);
+
+    // CSV financial statement export
+    const csvRes = await api<{ raw: string }>('GET', '/api/finance/export?format=csv', undefined, officerToken);
+    assert.equal(csvRes.status, 200);
+    assert.ok(String(csvRes.data.raw || '').includes('Type,Reference,Party,Amount_PHP,Description_or_Method,Timestamp'));
+    assert.ok(String(csvRes.data.raw || '').includes('SUMMARY,TOTAL_INCOME,,16000.70,,'));
+  });
+
+  it('14. RA 10173 Living-Person Consent Revocation (F-009): Revoking consent immediately re-shields living profile', async () => {
+    const revoke = await api<{ revoked: boolean }>(
+      'POST',
+      `/api/genealogy/consents/${livingAncestorId}/revoke`,
+      { reason: 'Data subject withdrew living-person display consent' },
+      officerToken
+    );
+    assert.equal(revoke.status, 200);
+    assert.equal(revoke.data.revoked, true);
+
+    const treeAfterRevoke = await api<{
+      ancestors: Array<{ id: string; full_name: string; privacy_shielded: boolean }>;
+    }>('GET', '/api/genealogy/tree', undefined, applicantToken);
+    const reshielded = treeAfterRevoke.data.ancestors.find((a) => a.id === livingAncestorId);
+    assert.ok(reshielded);
+    assert.equal(reshielded.privacy_shielded, true);
+    assert.ok(!reshielded.full_name.includes('Beta'));
+  });
+
+  it('15. MFA Encrypted Storage, Session Rotation, TOTP Login & Single-Use Recovery Codes (F-008)', async () => {
+    // Setup MFA for applicant
+    const setup = await api<{ secret: string }>('POST', '/api/auth/mfa/setup', {}, applicantToken);
+    assert.equal(setup.status, 200);
+    assert.ok(setup.data.secret);
+
+    // Verify stored MFA secret in SQLite is AES-256-GCM encrypted (not plaintext base32)
+    const row = getDb()
+      .prepare(`SELECT mfa_secret FROM users WHERE id = ?`)
+      .get(applicantUserId) as { mfa_secret: string };
+    assert.ok(row.mfa_secret.startsWith('enc:v1:'), 'MFA secret must be stored encrypted at rest');
+    assert.notEqual(row.mfa_secret, setup.data.secret);
+
+    // Enable MFA with real TOTP code -> rotates session token & returns 8 single-use recovery codes
+    const validTotp = generateTotpCode(setup.data.secret);
+    const enable = await api<{ mfaEnabled: boolean; token: string; recoveryCodes: string[] }>(
+      'POST',
+      '/api/auth/mfa/enable',
+      { code: validTotp },
+      applicantToken
+    );
+    assert.equal(enable.status, 200);
+    assert.equal(enable.data.mfaEnabled, true);
+    assert.equal(enable.data.recoveryCodes.length, 8);
+    assert.ok(enable.data.token && enable.data.token !== applicantToken);
+
+    // Old pre-MFA token is invalidated by session rotation
+    const oldTokenCheck = await api('GET', '/api/auth/me', undefined, applicantToken);
+    assert.equal(oldTokenCheck.status, 401);
+    applicantToken = enable.data.token;
+
+    // Login without TOTP prompts mfaRequired
+    const promptMfa = await api<{ mfaRequired: boolean }>('POST', '/api/auth/login', {
+      email: 'applicant.one@example.test',
+      password: 'UpdatedApplicantPass!2027',
+    });
+    assert.equal(promptMfa.status, 200);
+    assert.equal(promptMfa.data.mfaRequired, true);
+
+    // Login using first single-use recovery code succeeds ONCE
+    const recoveryCode = enable.data.recoveryCodes[0];
+    const recLogin = await api<{ token: string; user: { id: string } }>('POST', '/api/auth/login', {
+      email: 'applicant.one@example.test',
+      password: 'UpdatedApplicantPass!2027',
+      recoveryCode,
+    });
+    assert.equal(recLogin.status, 200);
+    assert.equal(recLogin.data.user.id, applicantUserId);
+    assert.ok(recLogin.data.token);
+
+    // Reusing the same recovery code MUST be rejected (401)
+    const replayRec = await api('POST', '/api/auth/login', {
+      email: 'applicant.one@example.test',
+      password: 'UpdatedApplicantPass!2027',
+      recoveryCode,
+    });
+    assert.equal(replayRec.status, 401);
+  });
+
+  it('16. DB-Backed Rate Limiting, Brute-Force Lockout & Account Deactivation Session Revocation (F-005, F-010)', async () => {
+    // Register & verify a disposable account to test lockout and deactivation
+    const regLock = await api<{ verificationCodePreview: string; user: { id: string } }>('POST', '/api/auth/register', {
+      email: 'lockout.target@example.test',
+      password: 'LockoutPass!2027',
+      firstName: 'Lockout',
+      lastName: 'Target',
+      privacyConsent: true,
+    });
+    assert.equal(regLock.status, 201);
+    const verLock = await api<{ token: string }>('POST', '/api/auth/verify-email', {
+      code: regLock.data.verificationCodePreview,
+    });
+    assert.equal(verLock.status, 200);
+    const targetToken = verLock.data.token;
+    const targetId = regLock.data.user.id;
+
+    // 5 failed password attempts trigger 423 Locked
+    for (let i = 0; i < 4; i += 1) {
+      const bad = await api('POST', '/api/auth/login', {
+        email: 'lockout.target@example.test',
+        password: 'WrongPassword!123',
+      });
+      assert.equal(bad.status, 401);
+    }
+    const fifthBad = await api<{ code: string }>('POST', '/api/auth/login', {
+      email: 'lockout.target@example.test',
+      password: 'WrongPassword!123',
+    });
+    assert.equal(fifthBad.status, 423);
+    assert.equal(fifthBad.data.code, 'ACCOUNT_LOCKED');
+
+    // Admin deactivation immediately revokes active sessions for the user
+    const deact = await api(
+      'PATCH',
+      `/api/admin/users/${targetId}/status`,
+      { isActive: false, reason: 'Automated suspension test' },
+      officerToken
+    );
+    assert.equal(deact.status, 200);
+    const checkRevoked = await api('GET', '/api/auth/me', undefined, targetToken);
+    assert.equal(checkRevoked.status, 401);
+
+    // Explicitly verify DB-backed rate limiter returns 429 + Retry-After when active
+    process.env.PPLA_FORCE_RATE_LIMIT_TEST = 'true';
+    let hit429 = false;
+    let hasRetryAfter = false;
+    try {
+      for (let i = 0; i < 12; i += 1) {
+        const res = await api('POST', '/api/public/contact', {
+          senderName: 'Rate Test',
+          senderEmail: 'rate@example.test',
+          subject: 'Burst Check',
+          message: 'Testing DB-backed sliding window rate limit.',
+          privacyAcknowledged: true,
+        });
+        if (res.status === 429) {
+          hit429 = true;
+          hasRetryAfter = Boolean(res.headers.get('retry-after'));
+          break;
+        }
+      }
+    } finally {
+      delete process.env.PPLA_FORCE_RATE_LIMIT_TEST;
+    }
+    assert.equal(hit429, true, 'DB-backed rate limiter must enforce 429 on excessive bursts');
+    assert.equal(hasRetryAfter, true, '429 response must include Retry-After header');
+  });
+
+  it('17. Health, Readiness, Security Headers & CORS Allowlist Verification (F-006, F-011)', async () => {
+    const health = await api<{ status: string }>('GET', '/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.data.status, 'ok');
+    assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(health.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.ok(health.headers.get('content-security-policy'));
+    assert.equal(health.headers.get('x-frame-options'), null, 'Must omit X-Frame-Options for iframe compatibility');
+
+    const ready = await api<{
+      ready: boolean;
+      database: { sqliteIntegrity: string; appliedMigrationsCount: number };
+    }>('GET', '/api/ready');
+    assert.equal(ready.status, 200);
+    assert.equal(ready.data.ready, true);
+    assert.equal(ready.data.database.sqliteIntegrity, 'ok');
+    assert.equal(ready.data.database.appliedMigrationsCount, 3);
+
+    // Disallowed CORS origin rejected cleanly when PPLA_ALLOWED_ORIGINS is configured
+    process.env.PPLA_ALLOWED_ORIGINS = 'https://official.ppla.org.ph';
+    try {
+      const blockedCors = await api('GET', '/api/health', undefined, undefined, {
+        Origin: 'https://malicious.example.net',
+      });
+      assert.equal(blockedCors.status, 403);
+      const allowedCors = await api('GET', '/api/health', undefined, undefined, {
+        Origin: 'https://official.ppla.org.ph',
+      });
+      assert.equal(allowedCors.status, 200);
+      assert.equal(allowedCors.headers.get('access-control-allow-origin'), 'https://official.ppla.org.ph');
+    } finally {
+      delete process.env.PPLA_ALLOWED_ORIGINS;
+    }
+  });
+
+  it('18. Extended Portal Workflows: Reimbursements, Volunteers, Beneficiaries & Admin DB Health (F-010, F-011)', async () => {
+    const reimb = await api<{ id: string; status: string }>(
+      'POST',
+      '/api/finance/reimbursements',
+      {
+        description: 'Field transportation for Nueva Era youth orientation',
+        amount: 850.5,
+        supportingDocRef: 'OR-TRAN-2027-01',
+      },
+      officerToken
+    );
+    assert.equal(reimb.status, 201);
+    assert.equal(reimb.data.status, 'SUBMITTED');
+
+    const progs = await api<{ programs: Array<{ id: string }> }>('GET', '/api/community/overview', undefined, officerToken);
+    assert.equal(progs.status, 200);
+    const programId = progs.data.programs[0].id;
+
+    const vol = await api<{ id: string }>(
+      'POST',
+      '/api/community/volunteers',
+      { programId, volunteerName: 'Elena TestDescendant', roleAssignment: 'Youth Workshop Mentor', hoursLogged: 6 },
+      officerToken
+    );
+    assert.equal(vol.status, 201);
+
+    const ben = await api<{ id: string }>(
+      'POST',
+      '/api/community/beneficiaries',
+      {
+        programId,
+        beneficiaryCode: 'BEN-2027-001',
+        category: 'Youth Education',
+        municipality: 'Nueva Era, Ilocos Norte',
+        assistanceSummary: 'School Supplies Kit (PHP 1,500 value)',
+      },
+      officerToken
+    );
+    assert.equal(ben.status, 201);
+
+    const dbHealth = await api<{
+      sqliteIntegrity: string;
+      appliedMigrations: Array<{ version: string }>;
+    }>('GET', '/api/admin/db-health', undefined, officerToken);
+    assert.equal(dbHealth.status, 200);
+    assert.equal(dbHealth.data.sqliteIntegrity, 'ok');
+    assert.equal(dbHealth.data.appliedMigrations.length, 3);
   });
 });

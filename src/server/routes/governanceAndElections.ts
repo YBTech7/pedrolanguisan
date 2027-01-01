@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { getDb, uuid } from '../db.ts';
+import { nextInstitutionalSequence, withTransaction } from '../database.ts';
 import {
   recordAuditLog,
   recordSecurityEvent,
@@ -386,15 +387,17 @@ governanceAndElectionsRouter.post(
         return;
       }
       const db = getDb();
-      const year = new Date().getFullYear();
-      const count = (db.prepare(`SELECT COUNT(*) AS cnt FROM resolutions`).get() as { cnt: number }).cnt + 1;
-      const resolutionNumber = `PPLA-RES-${year}-${String(count).padStart(3, '0')}`;
-      const id = uuid();
-      db.prepare(
-        `INSERT INTO resolutions (id, resolution_number, assembly_id, title, body, status, adopted_at, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, resolutionNumber, assemblyId, title, body, status, status === 'ADOPTED' ? new Date().toISOString() : null, req.authUser!.id);
-      recordAuditLog(req.authUser!.id, req.authUser!.email, 'RESOLUTION_RECORDED', 'resolutions', id, `${resolutionNumber}: ${title}`, req.ip || null);
+      const { id, resolutionNumber } = withTransaction(() => {
+        const year = new Date().getFullYear();
+        const resNum = nextInstitutionalSequence(`resolution:${year}`, `PPLA-RES-${year}`, 3);
+        const resId = uuid();
+        db.prepare(
+          `INSERT INTO resolutions (id, resolution_number, assembly_id, title, body, status, adopted_at, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(resId, resNum, assemblyId, title, body, status, status === 'ADOPTED' ? new Date().toISOString() : null, req.authUser!.id);
+        recordAuditLog(req.authUser!.id, req.authUser!.email, 'RESOLUTION_RECORDED', 'resolutions', resId, `${resNum}: ${title}`, req.ip || null);
+        return { id: resId, resolutionNumber: resNum };
+      });
       res.status(201).json({ id, resolutionNumber });
     } catch {
       res.status(500).json({ error: 'Unable to record resolution.' });
@@ -565,20 +568,23 @@ governanceAndElectionsRouter.post(
         return;
       }
 
-      db.prepare(`UPDATE nominations SET eligibility_status = ?, verification_notes = ? WHERE id = ?`).run(
-        status, verificationNotes, nom.id
-      );
+      const candidateId = withTransaction(() => {
+        db.prepare(`UPDATE nominations SET eligibility_status = ?, verification_notes = ? WHERE id = ?`).run(
+          status, verificationNotes, nom.id
+        );
 
-      let candidateId: string | null = null;
-      if (status === 'VERIFIED') {
-        candidateId = uuid();
-        db.prepare(
-          `INSERT INTO candidates (id, election_id, nomination_id, user_id, full_name, position_title, platform_statement, verified_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(candidateId, nom.election_id, nom.id, nom.nominee_user_id, nom.nominee_name, nom.position_title, platformStatement, req.authUser!.id);
-      }
+        let cId: string | null = null;
+        if (status === 'VERIFIED') {
+          cId = uuid();
+          db.prepare(
+            `INSERT INTO candidates (id, election_id, nomination_id, user_id, full_name, position_title, platform_statement, verified_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(cId, nom.election_id, nom.id, nom.nominee_user_id, nom.nominee_name, nom.position_title, platformStatement, req.authUser!.id);
+        }
 
-      recordElectionAudit(nom.election_id, `NOMINATION_${status}`, req.authUser!.id, `${nom.nominee_name} (${nom.position_title}): ${verificationNotes}`);
+        recordElectionAudit(nom.election_id, `NOMINATION_${status}`, req.authUser!.id, `${nom.nominee_name} (${nom.position_title}): ${verificationNotes}`);
+        return cId;
+      });
       res.json({ status, candidateId });
     } catch {
       res.status(500).json({ error: 'Unable to verify nomination.' });
@@ -602,42 +608,45 @@ governanceAndElectionsRouter.post(
         return;
       }
 
-      const eligibleMembers = db
-        .prepare(
-          `SELECT id, membership_number FROM members
-           WHERE status = 'ACTIVE' AND category = 'REGULAR' AND good_standing = 1 AND voting_eligible = 1
-           ORDER BY membership_number ASC`
-        )
-        .all() as Array<{ id: string; membership_number: string }>;
+      const result = withTransaction(() => {
+        const eligibleMembers = db
+          .prepare(
+            `SELECT id, membership_number FROM members
+             WHERE status = 'ACTIVE' AND category = 'REGULAR' AND good_standing = 1 AND voting_eligible = 1
+             ORDER BY membership_number ASC`
+          )
+          .all() as Array<{ id: string; membership_number: string }>;
 
-      const snapshotHash = crypto
-        .createHash('sha256')
-        .update(`${election.id}:${eligibleMembers.map((m) => m.membership_number).join(',')}`)
-        .digest('hex');
+        const snapshotHash = crypto
+          .createHash('sha256')
+          .update(`${election.id}:${eligibleMembers.map((m) => m.membership_number).join(',')}`)
+          .digest('hex');
 
-      const insSnap = db.prepare(
-        `INSERT OR IGNORE INTO voter_eligibility_snapshots (id, election_id, member_id, membership_number, snapshot_hash)
-         VALUES (?, ?, ?, ?, ?)`
-      );
-      const insCred = db.prepare(
-        `INSERT OR IGNORE INTO voting_credentials (id, election_id, member_id, credential_hash)
-         VALUES (?, ?, ?, ?)`
-      );
+        const insSnap = db.prepare(
+          `INSERT OR IGNORE INTO voter_eligibility_snapshots (id, election_id, member_id, membership_number, snapshot_hash)
+           VALUES (?, ?, ?, ?, ?)`
+        );
+        const insCred = db.prepare(
+          `INSERT OR IGNORE INTO voting_credentials (id, election_id, member_id, credential_hash)
+           VALUES (?, ?, ?, ?)`
+        );
 
-      for (const m of eligibleMembers) {
-        insSnap.run(uuid(), election.id, m.id, m.membership_number, snapshotHash);
-        const credHash = crypto.createHash('sha256').update(`${election.id}:${m.id}:${crypto.randomBytes(16).toString('hex')}`).digest('hex');
-        insCred.run(uuid(), election.id, m.id, credHash);
-      }
+        for (const m of eligibleMembers) {
+          insSnap.run(uuid(), election.id, m.id, m.membership_number, snapshotHash);
+          const credHash = crypto.createHash('sha256').update(`${election.id}:${m.id}:${crypto.randomBytes(16).toString('hex')}`).digest('hex');
+          insCred.run(uuid(), election.id, m.id, credHash);
+        }
 
-      db.prepare(`UPDATE elections SET status = 'ELIGIBILITY_FROZEN' WHERE id = ?`).run(election.id);
-      recordElectionAudit(
-        election.id,
-        'VOTER_ELIGIBILITY_SNAPSHOT_FROZEN',
-        req.authUser!.id,
-        `Frozen ${eligibleMembers.length} active voting Regular Members. SHA-256: ${snapshotHash}`
-      );
-      res.json({ eligibleCount: eligibleMembers.length, snapshotHash });
+        db.prepare(`UPDATE elections SET status = 'ELIGIBILITY_FROZEN' WHERE id = ?`).run(election.id);
+        recordElectionAudit(
+          election.id,
+          'VOTER_ELIGIBILITY_SNAPSHOT_FROZEN',
+          req.authUser!.id,
+          `Frozen ${eligibleMembers.length} active voting Regular Members. SHA-256: ${snapshotHash}`
+        );
+        return { eligibleCount: eligibleMembers.length, snapshotHash };
+      });
+      res.json(result);
     } catch (err) {
       console.error('Freeze eligibility error:', err);
       res.status(500).json({ error: 'Unable to freeze voter eligibility snapshot.' });
@@ -732,12 +741,30 @@ governanceAndElectionsRouter.post(
       }
       const commitment = crypto.createHash('sha256').update(`${election.id}:${encryptedPayload}:${crypto.randomBytes(16).toString('hex')}`).digest('hex');
 
-      // Mark credential used WITHOUT storing credential_id or member_id on the ballot row
-      db.prepare(`UPDATE voting_credentials SET has_voted = 1, used_at = datetime('now') WHERE id = ?`).run(cred.id);
-      db.prepare(`INSERT INTO ballots (id, election_id, ballot_commitment_hash, encrypted_payload) VALUES (?, ?, ?, ?)`).run(
-        uuid(), election.id, commitment, encryptedPayload
-      );
-      recordElectionAudit(election.id, 'BALLOT_COMMITTED', null, `Anonymous ballot commitment recorded: ${commitment.slice(0, 16)}...`);
+      const outcome = withTransaction(() => {
+        // Atomic 1-voter-1-vote check & mark inside BEGIN IMMEDIATE transaction
+        const updated = db
+          .prepare(
+            `UPDATE voting_credentials
+             SET has_voted = 1, used_at = datetime('now')
+             WHERE id = ? AND has_voted = 0`
+          )
+          .run(cred.id);
+        if (updated.changes === 0) {
+          return { duplicate: true as const };
+        }
+        // Store NO voter_id / member_id / credential_id on the ballot row
+        db.prepare(`INSERT INTO ballots (id, election_id, ballot_commitment_hash, encrypted_payload) VALUES (?, ?, ?, ?)`).run(
+          uuid(), election.id, commitment, encryptedPayload
+        );
+        recordElectionAudit(election.id, 'BALLOT_COMMITTED', null, `Anonymous ballot commitment recorded: ${commitment.slice(0, 16)}...`);
+        return { duplicate: false as const };
+      });
+      if (outcome.duplicate) {
+        recordSecurityEvent('DUPLICATE_VOTE_PREVENTED', 'HIGH', req.authUser!.id, req.ip || null, `Concurrent duplicate vote prevented on election ${election.id}`);
+        res.status(409).json({ error: 'Duplicate voting prevented: your voting credential has already been exercised.' });
+        return;
+      }
       res.status(201).json({ receiptCommitment: commitment });
     } catch (err) {
       console.error('Cast ballot error:', err);

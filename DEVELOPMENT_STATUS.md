@@ -13,8 +13,9 @@
 | **Phase 07** | Governance & Elections Portal | **Completed** | 9-seat Board of Trustees, terms, resolutions, General Assembly automatic quorum calculation, 9 Standing Committees, elections, immutable SHA-256 voter snapshot, Part 8 secret-ballot lock, protests. |
 | **Phase 08** | Financial Management & Treasury Portal | **Completed** | Fund accounts, donations/contributions with auto-OR (`PPLA-OR-YYYY-NNNN`), budgets, strict Dual Authorization expenses, Check Vouchers (`PPLA-CV-YYYY-NNNN`), reconciliations, live payment lock. |
 | **Phase 09** | Community Development & Executive Administration | **Completed** | Programs, progress reports, anonymized scholarships, partnerships, live SQL Executive Dashboard, user role management, Bylaws settings, SEC/RA 10173 compliance, audit/security logs, backup export. |
-| **Phase 10** | Automated Verification Suite & 9 Documentation Deliverables | **Completed** | 10-scenario end-to-end automated suite (`tests/ppla.test.ts`) + all 9 institutional documentation files completed and verified. |
-| **Phase 11** | Global PPLA Ancestral Heritage Design System & Motion Integration | **Completed** | Complete visual redesign across all 21 public routes (including flagship Vision, Mission & Core Values page), AuthModal, and all 6 authenticated portals; 16 original heritage assets in `/src/lib/assets.ts`; reusable `HeritageDesignSystem` & motion primitives with full `prefers-reduced-motion` support; audited in `GLOBAL_DESIGN_AUDIT.md`. |
+| **Phase 10** | Automated Verification Suite & 9 Documentation Deliverables | **Verified** | Expanded to 18 end-to-end automated security, concurrency, backup, and workflow tests (`tests/ppla.test.ts` — 18/18 passing) + all institutional documentation files updated. |
+| **Phase 11** | Global PPLA Ancestral Heritage Design System & Motion Integration | **Verified** | Complete visual redesign across all 21 public routes (including flagship Vision, Mission & Core Values page), AuthModal, and all 6 authenticated portals; 16 original heritage assets in `/src/lib/assets.ts`; reusable `HeritageDesignSystem` & motion primitives with full `prefers-reduced-motion` support; audited in `GLOBAL_DESIGN_AUDIT.md`. |
+| **Phase 12** | Complete Source-Code Remediation, Security Hardening & CI/CD | **Verified** | All 13 findings (`F-001`–`F-013` in `REMEDIATION_INVENTORY.md`) resolved and verified: atomic transactions & sequences, centavo math, idempotency keys, verified-email gating, AES-256-GCM MFA + single-use recovery codes, DB-backed rate limiting + lockout, strict pure-SysAdmin separation (self & third-party), RA 10173 consent revocation, privacy-sanitized & encrypted custodian backups with isolated restore verification, `React.lazy` portal splitting, and `.github/workflows/ci-cd.yml`. |
 
 ---
 
@@ -22,10 +23,12 @@
 
 | Component | Current Runtime State | Production Commissioning Action |
 | :--- | :--- | :--- |
-| **Relational Database** | Active locally via Node.js `node:sqlite` (`./data/ppla.sqlite`). | Apply `db/migrations/001_initial_schema.sql` and `002_rls_policies.sql` to managed PostgreSQL / Supabase. |
-| **Transactional Email (Resend)** | Logged honestly to `email_logs` (`PENDING_EMAIL_PROVIDER_CONFIG`) when `RESEND_API_KEY` is unset; returns verification/reset preview codes in unconfigured local environments only. | Set `RESEND_API_KEY` and verified `PPLA_EMAIL_FROM` domain in production server secrets. |
-| **Live Payment Gateway** | Strictly locked (`live_payments_enabled = false`, `409` on automated transfers). | Open PPLA institutional bank account, execute merchant agreement, configure server payment secrets, and record Board resolution. |
+| **Relational Database** | **OPERATIONAL** locally via Node.js `node:sqlite` (`./data/ppla.sqlite`, WAL + FK + `schema_migrations` 001–003). | Apply `db/migrations/001_initial_schema.sql`, `002_rls_policies.sql`, and `003_security_atomicity_and_sequences.sql` to managed PostgreSQL / Supabase and configure `DATABASE_URL`. |
+| **Transactional Email (Resend)** | **NOT CONFIGURED** (logged honestly to `email_logs` with retry & dedupe tracking when `RESEND_API_KEY` is unset; verification/reset preview codes returned in unconfigured non-production environments only). | Set `RESEND_API_KEY` and verified `PPLA_EMAIL_FROM` domain in production server secrets. |
+| **Custodian Backup Encryption** | **NOT CONFIGURED** locally by default (fails closed with `503 BACKUP_KEY_NOT_CONFIGURED` until key is supplied; verified in automated suite with test key). | Configure `PPLA_BACKUP_ENCRYPTION_KEY` (minimum 24 random characters) in server secrets. |
+| **Live Payment Gateway** | **NOT CONFIGURED** (`live_payments_enabled = false`, `409` on automated transfers). | Open PPLA institutional bank account, execute merchant agreement, configure server payment secrets, and record Board resolution. |
 | **Binding Electronic Secret Ballots** | Strictly disabled (`409 BINDING_SECRET_BALLOT_UNAVAILABLE`) per Part 8 constitutional safeguard. | Commission independently audited cryptographic voting protocol (blind signatures / verifiable mixnet) and record Board/Bylaws authorization. |
+| **External Cloud Deployment** | Ready via `.github/workflows/ci-cd.yml` (not yet triggered on external host). | Configure production hosting target, environment secrets, `PPLA_ALLOWED_ORIGINS`, and `PPLA_PRODUCTION_URL` in GitHub Environments. |
 
 ---
 

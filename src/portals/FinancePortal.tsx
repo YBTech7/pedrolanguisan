@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, Receipt, AlertCircle, CheckCircle2, Lock } from 'lucide-react';
-import { apiRequest, formatDate, formatPhp } from '../lib/api.ts';
+import { ShieldCheck, Receipt, AlertCircle, CheckCircle2, Lock, Download } from 'lucide-react';
+import { apiRequest, downloadAuthenticatedFile, formatDate, formatPhp } from '../lib/api.ts';
 import type { AuthUser } from '../shared/types.ts';
 import { InlineMeta, PplaEmblem, StatusLabel } from '../components/BrandElements.tsx';
 
@@ -183,6 +183,19 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({ user }) => {
     );
   }
 
+  const handleExportCsv = async () => {
+    setError('');
+    try {
+      await downloadAuthenticatedFile(
+        '/finance/export?format=csv',
+        `ppla-financial-statement-${new Date().toISOString().slice(0, 10)}.csv`
+      );
+      setNotice('Financial ledger statement exported as CSV.');
+    } catch (err: any) {
+      setError(err.message || 'Unable to export financial statement.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#C6A15B]/45">
@@ -190,9 +203,20 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({ user }) => {
           <p className="text-xs tracking-[0.18em] text-[#79533C] uppercase font-medium">Platform E · Financial Management &amp; Treasury</p>
           <h1 className="font-heading text-2xl text-[#390B19]">Institutional Treasury, Dual Authorization &amp; Receipts</h1>
         </div>
-        <div className="text-xs text-[#79533C] flex items-center gap-1.5">
-          <Lock className="w-3.5 h-3.5 text-[#C6A15B]" />
-          Live Online Withdrawals: <strong>{data?.livePaymentsEnabled ? 'Enabled' : 'Disabled Pending Banking Config'}</strong>
+        <div className="flex flex-wrap items-center gap-3">
+          {data && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="px-3.5 py-1.5 border border-[#5A1026] text-[#5A1026] hover:bg-[#F2E8D5] text-xs font-medium inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" /> Export Statement (CSV)
+            </button>
+          )}
+          <div className="text-xs text-[#79533C] flex items-center gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-[#C6A15B]" />
+            Live Online Withdrawals: <strong>{data?.livePaymentsEnabled ? 'Enabled' : 'Disabled Pending Banking Config'}</strong>
+          </div>
         </div>
       </div>
 

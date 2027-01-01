@@ -3,11 +3,41 @@ import type { Request, Response, NextFunction } from 'express';
 import { getDb, uuid } from './db.ts';
 import type { AuthUser, RoleCode } from '../shared/types.ts';
 
-// Runtime signing key (from env or ephemeral secure random fallback; never hardcoded)
+// Runtime signing key (from env or ephemeral secure random fallback in non-production; never hardcoded)
 const SESSION_PEPPER =
   process.env.PPLA_SESSION_SECRET && process.env.PPLA_SESSION_SECRET.trim().length >= 16
     ? process.env.PPLA_SESSION_SECRET.trim()
     : crypto.randomBytes(32).toString('hex');
+
+export const PRIVILEGED_OFFICER_ROLES: ReadonlySet<RoleCode> = new Set<RoleCode>([
+  'PRESIDENT',
+  'VICE_PRESIDENT',
+  'TRUSTEE',
+  'SECRETARY',
+  'TREASURER',
+  'AUDIT_COMMITTEE',
+  'ELECTION_COMMITTEE',
+  'ETHICS_COMMITTEE',
+  'MED_CON_COMMITTEE',
+  'HERITAGE_OFFICER',
+  'DATA_PROTECTION_OFFICER',
+  'SYSTEM_ADMINISTRATOR',
+]);
+
+// Roles strictly segregated from pure SYSTEM_ADMINISTRATOR (Part 11 Separation of Authority)
+export const RESTRICTED_GOVERNANCE_ROLES: ReadonlySet<RoleCode> = new Set<RoleCode>([
+  'PRESIDENT',
+  'VICE_PRESIDENT',
+  'TRUSTEE',
+  'SECRETARY',
+  'TREASURER',
+  'AUDIT_COMMITTEE',
+  'ELECTION_COMMITTEE',
+  'ETHICS_COMMITTEE',
+  'MED_CON_COMMITTEE',
+  'DATA_PROTECTION_OFFICER',
+  'REGULAR_MEMBER',
+]);
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -34,7 +64,86 @@ export function generateSecureToken(): { raw: string; hash: string } {
   return { raw, hash: hashToken(raw) };
 }
 
-// RFC 6238 TOTP (SHA-1, 30-second window, 6-digit code) for privileged officer MFA
+// ============================================================================
+// AES-256-GCM ENCRYPTION (MFA SECRETS AT REST & CUSTODIAN BACKUP ARTIFACTS)
+// ============================================================================
+
+function deriveAesKey(rawSecret: string, context: string): Buffer {
+  return crypto.createHash('sha256').update(`${context}:${rawSecret}`).digest();
+}
+
+export function encryptMfaSecret(plaintextSecret: string): string {
+  const key = deriveAesKey(SESSION_PEPPER, 'ppla-mfa-secret-v1');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintextSecret, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptMfaSecret(storedValue: string): string {
+  if (!storedValue.startsWith('enc:v1:')) {
+    // Graceful backward compatibility for pre-existing base32 secrets
+    return storedValue;
+  }
+  const parts = storedValue.split(':');
+  if (parts.length !== 5) throw new Error('Malformed encrypted MFA secret.');
+  const [, , ivHex, tagHex, dataHex] = parts;
+  const key = deriveAesKey(SESSION_PEPPER, 'ppla-mfa-secret-v1');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  const decrypted = Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]);
+  return decrypted.toString('utf8');
+}
+
+export function encryptBackupPayload(plaintext: string): {
+  ciphertext: string;
+  algorithm: 'AES-256-GCM';
+} {
+  const rawKey = (process.env.PPLA_BACKUP_ENCRYPTION_KEY || '').trim();
+  if (rawKey.length < 16) {
+    const err = new Error(
+      'PPLA_BACKUP_ENCRYPTION_KEY (minimum 16 characters) must be configured on the server before creating encrypted full custodian backups.'
+    ) as Error & { code?: string };
+    err.code = 'BACKUP_KEY_NOT_CONFIGURED';
+    throw err;
+  }
+  const key = deriveAesKey(rawKey, 'ppla-custodian-backup-v1');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    algorithm: 'AES-256-GCM',
+    ciphertext: `ppla-bak-v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`,
+  };
+}
+
+export function decryptBackupPayload(ciphertext: string): string {
+  const rawKey = (process.env.PPLA_BACKUP_ENCRYPTION_KEY || '').trim();
+  if (rawKey.length < 16) {
+    const err = new Error(
+      'PPLA_BACKUP_ENCRYPTION_KEY must be configured to decrypt custodian backup artifacts.'
+    ) as Error & { code?: string };
+    err.code = 'BACKUP_KEY_NOT_CONFIGURED';
+    throw err;
+  }
+  const parts = ciphertext.split(':');
+  if (parts.length !== 4 || parts[0] !== 'ppla-bak-v1') {
+    throw new Error('Invalid encrypted backup artifact format.');
+  }
+  const [, ivHex, tagHex, dataHex] = parts;
+  const key = deriveAesKey(rawKey, 'ppla-custodian-backup-v1');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  const decrypted = Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]);
+  return decrypted.toString('utf8');
+}
+
+// ============================================================================
+// RFC 6238 TOTP & SINGLE-USE MFA RECOVERY CODES
+// ============================================================================
+
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 export function generateTotpSecret(): string {
@@ -90,34 +199,191 @@ export function verifyTotpCode(secret: string, code: string): boolean {
   return false;
 }
 
-// Simple in-memory sliding-window rate limiter per IP + route bucket
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+export function generateMfaRecoveryCodes(userId: string, count = 8): string[] {
+  const db = getDb();
+  db.prepare(`DELETE FROM mfa_recovery_codes WHERE user_id = ?`).run(userId);
+  const insert = db.prepare(
+    `INSERT INTO mfa_recovery_codes (id, user_id, code_hash) VALUES (?, ?, ?)`
+  );
+  const plainCodes: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const p1 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const p2 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const code = `PPLA-${p1}-${p2}`;
+    plainCodes.push(code);
+    insert.run(uuid(), userId, hashToken(`mfa-recovery:${userId}:${code}`));
+  }
+  return plainCodes;
+}
+
+export function consumeMfaRecoveryCode(userId: string, rawCode: string): boolean {
+  const normalized = rawCode.trim().toUpperCase();
+  if (!normalized) return false;
+  const db = getDb();
+  const expectedHash = hashToken(`mfa-recovery:${userId}:${normalized}`);
+  const row = db
+    .prepare(
+      `SELECT id FROM mfa_recovery_codes
+       WHERE user_id = ? AND code_hash = ? AND used_at IS NULL
+       LIMIT 1`
+    )
+    .get(userId, expectedHash) as { id: string } | undefined;
+  if (!row) return false;
+  db.prepare(`UPDATE mfa_recovery_codes SET used_at = datetime('now') WHERE id = ?`).run(row.id);
+  return true;
+}
+
+// ============================================================================
+// SHARED DATABASE-BACKED RATE LIMITER (WITH AUTOMATIC EXPIRED-BUCKET CLEANUP)
+// ============================================================================
+
+let lastRateLimitCleanup = 0;
 
 export function rateLimit(bucket: string, maxRequests: number, windowMs: number) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    // Allow automated unit tests running on loopback to opt out only when explicit test env is active
-    if (process.env.PPLA_DISABLE_RATE_LIMIT_FOR_TEST === 'true') {
+    const disabledForTest =
+      process.env.PPLA_DISABLE_RATE_LIMIT_FOR_TEST === 'true' &&
+      process.env.PPLA_FORCE_RATE_LIMIT_TEST !== 'true';
+    if (disabledForTest) {
       next();
       return;
     }
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const key = `${bucket}:${ip}`;
-    const now = Date.now();
-    const existing = rateBuckets.get(key);
-    if (!existing || existing.resetAt <= now) {
-      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+
+    try {
+      const db = getDb();
+      const ip = req.ip || req.socket.remoteAddress || 'unknown';
+      const key = `${bucket}:${ip}`;
+      const now = Date.now();
+
+      // Periodically prune expired buckets to guarantee bounded storage
+      if (now - lastRateLimitCleanup > 60_000) {
+        lastRateLimitCleanup = now;
+        db.prepare(`DELETE FROM rate_limits WHERE reset_at <= ?`).run(now);
+      }
+
+      const existing = db
+        .prepare(`SELECT attempt_count, reset_at FROM rate_limits WHERE bucket_key = ?`)
+        .get(key) as { attempt_count: number; reset_at: number } | undefined;
+
+      if (!existing || existing.reset_at <= now) {
+        db.prepare(
+          `INSERT INTO rate_limits (bucket_key, attempt_count, reset_at)
+           VALUES (?, 1, ?)
+           ON CONFLICT(bucket_key) DO UPDATE SET attempt_count = 1, reset_at = excluded.reset_at`
+        ).run(key, now + windowMs);
+        next();
+        return;
+      }
+
+      const nextCount = existing.attempt_count + 1;
+      db.prepare(`UPDATE rate_limits SET attempt_count = ? WHERE bucket_key = ?`).run(nextCount, key);
+
+      if (nextCount > maxRequests) {
+        const retryAfterSec = Math.max(1, Math.ceil((existing.reset_at - now) / 1000));
+        res.setHeader('Retry-After', String(retryAfterSec));
+        recordSecurityEvent(
+          'RATE_LIMIT_EXCEEDED',
+          'MEDIUM',
+          null,
+          ip,
+          `Rate limit exceeded on bucket ${bucket} (${nextCount}/${maxRequests})`
+        );
+        res.status(429).json({
+          error: 'Too many requests. Please pause and try again shortly.',
+          retryAfterSeconds: retryAfterSec,
+        });
+        return;
+      }
+
       next();
-      return;
+    } catch (err) {
+      console.error('Rate limiter error:', err);
+      next();
     }
-    existing.count += 1;
-    if (existing.count > maxRequests) {
-      recordSecurityEvent('RATE_LIMIT_EXCEEDED', 'MEDIUM', null, ip, `Rate limit exceeded on bucket ${bucket}`);
-      res.status(429).json({ error: 'Too many requests. Please pause and try again shortly.' });
-      return;
-    }
-    next();
   };
 }
+
+// ============================================================================
+// BRUTE-FORCE ACCOUNT LOCKOUT CONTROLS
+// ============================================================================
+
+const MAX_CONSECUTIVE_LOGIN_FAILURES = 5;
+const ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000;
+
+export function isAccountLocked(lockedUntil: string | null): boolean {
+  if (!lockedUntil) return false;
+  return new Date(lockedUntil).getTime() > Date.now();
+}
+
+export function recordFailedLoginAttempt(userId: string, ip: string | null): { locked: boolean } {
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT failed_login_attempts FROM users WHERE id = ?`)
+    .get(userId) as { failed_login_attempts: number } | undefined;
+  const attempts = (row?.failed_login_attempts ?? 0) + 1;
+  if (attempts >= MAX_CONSECUTIVE_LOGIN_FAILURES) {
+    const lockedUntil = new Date(Date.now() + ACCOUNT_LOCKOUT_MS).toISOString();
+    db.prepare(
+      `UPDATE users SET failed_login_attempts = ?, locked_until = ?, updated_at = datetime('now') WHERE id = ?`
+    ).run(attempts, lockedUntil, userId);
+    recordSecurityEvent(
+      'ACCOUNT_BRUTE_FORCE_LOCKED',
+      'HIGH',
+      userId,
+      ip,
+      `Account temporarily locked for 15 minutes after ${attempts} consecutive failed sign-in attempts`
+    );
+    return { locked: true };
+  }
+  db.prepare(
+    `UPDATE users SET failed_login_attempts = ?, updated_at = datetime('now') WHERE id = ?`
+  ).run(attempts, userId);
+  return { locked: false };
+}
+
+export function clearFailedLoginAttempts(userId: string): void {
+  const db = getDb();
+  db.prepare(
+    `UPDATE users SET failed_login_attempts = 0, locked_until = NULL, updated_at = datetime('now') WHERE id = ?`
+  ).run(userId);
+}
+
+// ============================================================================
+// SESSION MANAGEMENT & ROTATION
+// ============================================================================
+
+export function issueSessionToken(userId: string, ipAddress: string | null, userAgent?: string | null): string {
+  const db = getDb();
+  const { raw, hash } = generateSecureToken();
+  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
+  db.prepare(
+    `INSERT INTO sessions (id, user_id, token_hash, ip_address, user_agent, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(uuid(), userId, hash, ipAddress, userAgent || null, expiresAt);
+  return raw;
+}
+
+export function rotateUserSession(
+  userId: string,
+  previousTokenHash: string | undefined,
+  ipAddress: string | null,
+  userAgent?: string | null
+): string {
+  const db = getDb();
+  if (previousTokenHash) {
+    db.prepare(`UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ?`).run(previousTokenHash);
+  }
+  return issueSessionToken(userId, ipAddress, userAgent);
+}
+
+export function revokeAllUserSessions(userId: string): void {
+  const db = getDb();
+  db.prepare(`UPDATE sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`).run(userId);
+}
+
+// ============================================================================
+// AUDIT & SECURITY EVENT LOGGING
+// ============================================================================
 
 export function recordAuditLog(
   actorId: string | null,
@@ -156,6 +422,10 @@ export function recordSecurityEvent(
     console.error('Security event write failed:', err);
   }
 }
+
+// ============================================================================
+// USER LOADING & AUTHENTICATION / AUTHORIZATION MIDDLEWARE
+// ============================================================================
 
 export function loadAuthUserById(userId: string): AuthUser | null {
   const db = getDb();
@@ -275,9 +545,7 @@ export function attachOptionalAuth(req: AuthedRequest, _res: Response, next: Nex
   const tokenHash = hashToken(rawToken);
   const db = getDb();
   const sess = db
-    .prepare(
-      `SELECT user_id, expires_at, revoked_at FROM sessions WHERE token_hash = ?`
-    )
+    .prepare(`SELECT user_id, expires_at, revoked_at FROM sessions WHERE token_hash = ?`)
     .get(tokenHash) as { user_id: string; expires_at: string; revoked_at: string | null } | undefined;
 
   if (!sess || sess.revoked_at || new Date(sess.expires_at).getTime() <= Date.now()) {
@@ -292,10 +560,39 @@ export function attachOptionalAuth(req: AuthedRequest, _res: Response, next: Nex
   next();
 }
 
+export const attachSessionUser = attachOptionalAuth;
+
+export function requireAuthAllowUnverified(req: AuthedRequest, res: Response, next: NextFunction): void {
+  if (!req.authUser) {
+    res.status(401).json({ error: 'Authentication required. Please sign in to access this resource.' });
+    return;
+  }
+  next();
+}
+
 export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
   if (!req.authUser) {
     res.status(401).json({ error: 'Authentication required. Please sign in to access this resource.' });
     return;
+  }
+  if (!req.authUser.emailVerified) {
+    res.status(403).json({
+      error: 'Email verification is required before accessing PPLA institutional portals.',
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+    });
+    return;
+  }
+  // Optional strict MFA enforcement policy for privileged officers
+  if (process.env.PPLA_ENFORCE_OFFICER_MFA === 'true') {
+    const isPrivileged = req.authUser.roles.some((r) => PRIVILEGED_OFFICER_ROLES.has(r));
+    const isMfaRoute = req.path.startsWith('/auth/mfa') || req.path === '/auth/me' || req.path === '/auth/logout';
+    if (isPrivileged && !req.authUser.mfaEnabled && !isMfaRoute) {
+      res.status(403).json({
+        error: 'Multi-Factor Authentication (TOTP MFA) enrollment is mandatory for privileged officers.',
+        code: 'MFA_ENROLLMENT_REQUIRED',
+      });
+      return;
+    }
   }
   next();
 }
@@ -304,6 +601,13 @@ export function requirePermission(...requiredPermissions: string[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction): void => {
     if (!req.authUser) {
       res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (!req.authUser.emailVerified) {
+      res.status(403).json({
+        error: 'Email verification is required before exercising institutional permissions.',
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+      });
       return;
     }
     const allowed = requiredPermissions.some((p) => req.authUser!.permissions.includes(p));

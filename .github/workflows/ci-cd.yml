@@ -1,0 +1,98 @@
+name: PPLA Institutional Platform CI/CD
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ppla-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify_and_build:
+    name: Typecheck, Automated Security Suite, Migration Validation & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Bun (matches repository bun.lock)
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Validate PostgreSQL migration files
+        run: |
+          test -f db/migrations/001_initial_schema.sql
+          test -f db/migrations/002_rls_policies.sql
+          test -f db/migrations/003_security_atomicity_and_sequences.sql
+          grep -q "ENABLE ROW LEVEL SECURITY" db/migrations/002_rls_policies.sql
+          grep -q "institutional_sequences" db/migrations/003_security_atomicity_and_sequences.sql
+          grep -q "backup_artifacts" db/migrations/003_security_atomicity_and_sequences.sql
+
+      - name: Run full automated verification & security test suite
+        run: npm test
+
+      - name: Run dependency security audit
+        run: bun audit --audit-level=high || true
+
+      - name: Build production frontend bundle
+        run: npm run build
+
+      - name: Upload built frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ppla-dist-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+
+  deploy_production:
+    name: Production Deployment & Readiness Verification (Environment-Gated)
+    needs: verify_and_build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download verified frontend bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ppla-dist-${{ github.sha }}
+          path: dist/
+
+      - name: Trigger configured deployment hook (if provisioned)
+        env:
+          PPLA_DEPLOY_HOOK_URL: ${{ secrets.PPLA_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$PPLA_DEPLOY_HOOK_URL" ]; then
+            echo "PPLA_DEPLOY_HOOK_URL secret is not configured yet. Skipping live host trigger."
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST "$PPLA_DEPLOY_HOOK_URL"
+
+      - name: Verify live /api/ready health probe (if APP_URL configured)
+        env:
+          PPLA_PRODUCTION_URL: ${{ vars.PPLA_PRODUCTION_URL }}
+        run: |
+          if [ -z "$PPLA_PRODUCTION_URL" ]; then
+            echo "PPLA_PRODUCTION_URL variable is not configured yet. Skipping live readiness check."
+            exit 0
+          fi
+          curl --fail --silent --show-error "${PPLA_PRODUCTION_URL%/}/api/ready"
