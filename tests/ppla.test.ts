@@ -15,7 +15,7 @@ delete process.env.PPLA_ADMIN_PASSCODE;
 delete process.env.RESEND_API_KEY;
 delete process.env.PPLA_PAYMENT_GATEWAY_SECRET;
 
-import { createApp } from '../server.ts';
+import { createApp, validateProductionConfig } from '../server.ts';
 import { getDb, resetDbConnectionForTests } from '../src/server/db.ts';
 import { generateTotpCode } from '../src/server/security.ts';
 
@@ -74,6 +74,27 @@ after(async () => {
   } catch {
     // ignore cleanup errors on temp dir
   }
+});
+
+
+describe('Production deployment safety gate', () => {
+  it('blocks production startup while application persistence remains SQLite-backed', () => {
+    const priorNodeEnv = process.env.NODE_ENV;
+    const priorSessionSecret = process.env.PPLA_SESSION_SECRET;
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.PPLA_SESSION_SECRET = 'test-only-session-secret-with-more-than-24-characters';
+      assert.throws(
+        () => validateProductionConfig(),
+        /PostgreSQL is not yet the authoritative PPLA application database/
+      );
+    } finally {
+      if (priorNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = priorNodeEnv;
+      if (priorSessionSecret === undefined) delete process.env.PPLA_SESSION_SECRET;
+      else process.env.PPLA_SESSION_SECRET = priorSessionSecret;
+    }
+  });
 });
 
 describe('PPLA Institutional Platform — Comprehensive Automated Verification Suite', () => {
