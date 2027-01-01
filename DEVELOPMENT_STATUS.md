@@ -2,8 +2,24 @@
 
 ## Phase Completion Summary
 
-| Phase | Scope | Status | Verification Notes |
-| :--- | :--- | :--- | :--- |
+The repository contains implementations for the following areas, but implementation presence is not the same as production acceptance. Phase labels below distinguish code coverage from live, independently verified operation.
+
+| Phase | Scope | Current assessment |
+| :--- | :--- | :--- |
+| 01 | Visual identity, emblem integration and design tokens | Implemented in source; visual/browser acceptance remains required. |
+| 02 | Relational schema and PostgreSQL migrations | SQLite schema is active for local/test runtime. PostgreSQL DDL exists but is not the application's authoritative runtime database. |
+| 03 | Authentication, MFA, rate limiting and RBAC | Implemented in the SQLite-backed API; production PostgreSQL/RLS integration and live security acceptance remain open. |
+| 04 | Public institutional website | 21 public routes are present in source; deployed Pages build requires browser acceptance. |
+| 05 | Membership portal | Workflow code and automated coverage exist; end-to-end live backend integration remains unverified. |
+| 06 | Genealogy and heritage archive | Workflow code and privacy controls exist; full privacy/consent acceptance remains open. |
+| 07 | Governance and elections | Workflow code and automated checks exist; binding secret ballots remain disabled by design. |
+| 08 | Finance and treasury | Workflow code and dual-authorization tests exist; live banking/payment integrations remain disabled. |
+| 09 | Community development and administration | Workflow code exists; live external integrations and role-based browser acceptance remain open. |
+| 10 | Automated verification and documentation | CI passes on the remediation branch; 19 automated tests pass. |
+| 11 | Heritage design system and motion | Components/assets are present; complete responsive, accessibility and browser acceptance remains open. |
+| 12 | Source remediation and CI/CD | Remediation branch passes frozen-lockfile install, typecheck, migration checks, tests, audit and frontend build. Production API commissioning remains blocked pending the PostgreSQL runtime. |
+
+--- | :--- | :--- | :--- |
 | **Phase 01** | Visual Identity, Emblem Integration & Design Tokens | **Completed** | Official emblem preserved unaltered; exact palette (`#390B19`, `#5A1026`, `#76243B`, `#C6A15B`, `#F2E8D5`, `#79533C`, `#242020`, `#A66B76`) and typography (`Cinzel`, `Libre Baskerville`, `Montserrat`, `Cormorant Garamond`) configured. |
 | **Phase 02** | Normalized 9-Domain Schema & PostgreSQL RLS Migrations | **Completed** | 60+ tables live in `node:sqlite` (`PRAGMA foreign_keys = ON`, WAL) + production PostgreSQL DDL & RLS in `db/migrations/001_initial_schema.sql` and `002_rls_policies.sql`. |
 | **Phase 03** | Security Engine, Auth, MFA, Rate Limiting & 17-Role RBAC | **Completed** | `scrypt` passwords, RFC 6238 TOTP MFA, server-side sessions, first-run bootstrap lock, strict System Administrator separation. |
@@ -21,8 +37,18 @@
 
 ## Integration & Commissioning Transparency
 
-| Component | Current Runtime State | Production Commissioning Action |
+| Component | Verified current state | Production commissioning action |
 | :--- | :--- | :--- |
+| **Application database** | SQLite is the actual application persistence layer. PostgreSQL pool only checks connectivity; it is not used by route CRUD or transactions. | Implement and test a PostgreSQL runtime adapter for all repositories, transactions, sequences, idempotency and migrations. |
+| **PostgreSQL RLS** | Migrations cover only selected tables and policies; application authentication uses custom HMAC sessions, not a proven Supabase `auth.uid()` bridge. | Complete least-privilege policies and establish/test a trusted identity bridge before enabling RLS enforcement. |
+| **Production API** | Not commissioned. GitHub Pages deploys the static frontend only. Production startup now fails closed until PostgreSQL is authoritative. | Deploy a persistent Node.js API only after the database adapter and security acceptance pass. |
+| **Transactional email** | Resend integration code exists; production delivery has not been verified. | Configure API key and verified sender domain; run delivery and retry tests. |
+| **Custodian backups** | Existing export is not a complete schema-aware full backup; manifest verification is not a restore. | Implement complete coverage and a real isolated restore drill before describing backups as full/recoverable. |
+| **Payments** | Live payment gateway remains disabled. | Require institutional bank account, merchant agreement, secret configuration and Board authorization. |
+| **Binding electronic ballots** | Disabled by design. | Commission an independently audited cryptographic voting protocol and secure legal/bylaw authorization. |
+| **Frontend deployment** | GitHub Pages workflow builds and deploys the static site; API deployment is separate and not yet commissioned. | Configure API base URL, CORS and persistent backend host after API acceptance. |
+
+--- | :--- | :--- |
 | **Relational Database** | **OPERATIONAL** locally via Node.js `node:sqlite` (`./data/ppla.sqlite`, WAL + FK + `schema_migrations` 001–003). | Apply `db/migrations/001_initial_schema.sql`, `002_rls_policies.sql`, and `003_security_atomicity_and_sequences.sql` to managed PostgreSQL / Supabase and configure `DATABASE_URL`. |
 | **Transactional Email (Resend)** | **NOT CONFIGURED** (logged honestly to `email_logs` with retry & dedupe tracking when `RESEND_API_KEY` is unset; verification/reset preview codes returned in unconfigured non-production environments only). | Set `RESEND_API_KEY` and verified `PPLA_EMAIL_FROM` domain in production server secrets. |
 | **Custodian Backup Encryption** | **NOT CONFIGURED** locally by default (fails closed with `503 BACKUP_KEY_NOT_CONFIGURED` until key is supplied; verified in automated suite with test key). | Configure `PPLA_BACKUP_ENCRYPTION_KEY` (minimum 24 random characters) in server secrets. |
