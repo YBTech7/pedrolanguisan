@@ -18,6 +18,10 @@ import { PPLA_ASSETS, PPLA_MOTTO } from '../../lib/assets.ts';
 import type { AuthUser, InstitutionalSettings } from '../../shared/types.ts';
 import { PplaEmblem, TribalDivider } from '../BrandElements.tsx';
 import {
+  AncestralHuntingShowcase,
+  AncestralSymbolsExhibition,
+} from './AncestralSymbolsExhibition.tsx';
+import {
   AnimatedMountainBackground,
   CulturalCelebrationShowcase,
   DrumAnimation,
@@ -268,7 +272,7 @@ export const AncestralIdentitySection: React.FC<{
           </p>
           <h3 className="font-heading text-lg text-[#F2E8D5]">Official Brand Heritage</h3>
           <p className="text-[#F2E8D5]/85 leading-relaxed">
-            Our circular institutional emblem carries the PPLA central shield, ancestral mountain sunrise, traditional homes, ceremonial gong and drum, laurel branches, and tribal-inspired geometric weave—preserved without alteration across all official communications and certificates.
+            Our circular institutional emblem carries Mount Simminublan, the sun and stars, traditional hunting spear and wide hunting net, faithful native hunting dog, traditional gong with wooden beater, drum, woven tribal cloth, ancestral homes, and surrounding forest and mountain vegetation—preserved without alteration across all official communications and certificates.
           </p>
         </div>
       </div>
@@ -643,200 +647,13 @@ export const HeritageGallery: React.FC = () => {
 };
 
 /* ============================================================================
-   SECTION 4 — OUR ANCESTRAL SYMBOLS (6 Interactive Viewport-Animated Symbols)
+   SECTION 4 — OUR ANCESTRAL SYMBOLS (Centralized 11-Symbol Museum Exhibition)
+   Re-exported from AncestralSymbolsExhibition.tsx so all pages render the
+   authoritative 11-symbol Mount Simminublan registry & Day/Night showcase.
    ============================================================================ */
-interface SymbolItem {
-  id: string;
-  name: string;
-  meaning: string;
-  detail: string;
-  svg: React.ReactNode;
-}
-
-const ANCESTRAL_SYMBOLS: SymbolItem[] = [
-  {
-    id: 'mountain',
-    name: 'Mountain',
-    meaning: 'Ancestral roots, strength, identity and continuity.',
-    detail:
-      'Inspired by the highlands surrounding Nueva Era, Ilocos Norte, the mountain peaks at the crown of the PPLA shield stand for steadfast character and generational permanence.',
-    svg: (
-      <svg viewBox="0 0 64 64" className="w-12 h-12" fill="none" aria-hidden="true">
-        <path d="M8 48L26 18L37 35L45 24L56 48H8Z" stroke="#C6A15B" strokeWidth="2" fill="#C6A15B" fillOpacity="0.14" />
-        <path d="M21 26L26 18L31 26L26 23L21 26Z" fill="#DFC389" />
-        <circle cx="48" cy="14" r="4" stroke="#DFC389" strokeWidth="1.5" />
-      </svg>
-    ),
-  },
-  {
-    id: 'gong',
-    name: 'Gong',
-    meaning: 'Community gathering, remembrance and cultural expression.',
-    detail:
-      'The hammered bronze gong calls scattered kin back into circle—bridging solemn remembrance of elders with celebratory kinship.',
-    svg: (
-      <svg viewBox="0 0 64 64" className="w-12 h-12" fill="none" aria-hidden="true">
-        <circle cx="32" cy="34" r="19" stroke="#C6A15B" strokeWidth="2" fill="#C6A15B" fillOpacity="0.14" />
-        <circle cx="32" cy="34" r="11" stroke="#DFC389" strokeWidth="1.2" strokeDasharray="3 3" />
-        <circle cx="32" cy="34" r="4.5" fill="#C6A15B" />
-        <path d="M20 13H44" stroke="#DFC389" strokeWidth="2" />
-        <path d="M25 13V17M39 13V17" stroke="#DFC389" strokeWidth="1.5" />
-      </svg>
-    ),
-  },
-  {
-    id: 'drum',
-    name: 'Drum',
-    meaning: 'Rhythm, unity and collective participation.',
-    detail:
-      'Hand-carved wood and tensioned bindings symbolize collective discipline and harmony—every member contributing to the shared pulse of the Association.',
-    svg: (
-      <svg viewBox="0 0 64 64" className="w-12 h-12" fill="none" aria-hidden="true">
-        <ellipse cx="32" cy="18" rx="16" ry="6" stroke="#DFC389" strokeWidth="1.8" fill="#C6A15B" fillOpacity="0.18" />
-        <path d="M16 18V45C16 48.3 23.2 51 32 51C40.8 51 48 48.3 48 45V18" stroke="#C6A15B" strokeWidth="2" />
-        <path d="M18 22L28 48M28 24L38 49M38 24L46 46M46 22L36 49M36 24L26 49M26 24L18 46" stroke="#DFC389" strokeWidth="1" strokeOpacity="0.7" />
-      </svg>
-    ),
-  },
-  {
-    id: 'weaving',
-    name: 'Traditional Weaving',
-    meaning: 'Heritage, craftsmanship and intergenerational knowledge.',
-    detail:
-      'Interlaced geometric motifs evoke patient craftsmanship passed hand-to-hand, illustrating how individual family lines gain strength when woven together.',
-    svg: (
-      <svg viewBox="0 0 64 64" className="w-12 h-12" fill="none" aria-hidden="true">
-        <path d="M32 10L52 32L32 54L12 32L32 10Z" stroke="#C6A15B" strokeWidth="2" fill="#C6A15B" fillOpacity="0.12" />
-        <path d="M32 20L43 32L32 44L21 32L32 20Z" stroke="#DFC389" strokeWidth="1.5" />
-        <circle cx="32" cy="32" r="3.5" fill="#DFC389" />
-      </svg>
-    ),
-  },
-  {
-    id: 'home',
-    name: 'Ancestral Home',
-    meaning: 'Family, belonging and continuity.',
-    detail:
-      'Representing traditional Northern Philippine rural timber homes, the hearth reminds every descendant worldwide of a shared origin and welcome.',
-    svg: (
-      <svg viewBox="0 0 64 64" className="w-12 h-12" fill="none" aria-hidden="true">
-        <path d="M10 31L32 14L54 31H10Z" stroke="#DFC389" strokeWidth="2" fill="#C6A15B" fillOpacity="0.18" />
-        <rect x="17" y="31" width="30" height="17" stroke="#C6A15B" strokeWidth="1.8" />
-        <rect x="28" y="38" width="8" height="10" stroke="#DFC389" strokeWidth="1.4" />
-        <path d="M19 48V54M45 48V54" stroke="#C6A15B" strokeWidth="2" />
-      </svg>
-    ),
-  },
-  {
-    id: 'laurel',
-    name: 'Laurel',
-    meaning: 'Honor, dignity and unity.',
-    detail:
-      'Framing the PPLA shield on both sides, the golden laurel wreath honors civic leadership, ethical governance, and enduring respect for our forebears.',
-    svg: (
-      <svg viewBox="0 0 64 64" className="w-12 h-12" fill="none" aria-hidden="true">
-        <path d="M22 50C13 42 12 26 22 14" stroke="#C6A15B" strokeWidth="2" strokeLinecap="round" />
-        <path d="M42 50C51 42 52 26 42 14" stroke="#C6A15B" strokeWidth="2" strokeLinecap="round" />
-        <path d="M17 24L24 27M15 33L23 35M17 42L24 42" stroke="#DFC389" strokeWidth="1.8" strokeLinecap="round" />
-        <path d="M47 24L40 27M49 33L41 35M47 42L40 42" stroke="#DFC389" strokeWidth="1.8" strokeLinecap="round" />
-        <circle cx="32" cy="51" r="2.5" fill="#DFC389" />
-      </svg>
-    ),
-  },
-];
-
-export const AncestralSymbols: React.FC = () => {
-  const prefersReduced = useReducedMotion();
-  const [selectedId, setSelectedId] = useState<string>('mountain');
-  const activeSymbol = ANCESTRAL_SYMBOLS.find((s) => s.id === selectedId) || ANCESTRAL_SYMBOLS[0];
-
-  return (
-    <section className="max-w-6xl mx-auto px-6 py-16 md:py-24 space-y-12">
-      <div className="max-w-2xl space-y-2">
-        <p className="text-xs tracking-[0.2em] text-[#79533C] font-medium">
-          03 · OUR ANCESTRAL SYMBOLS
-        </p>
-        <h2 className="font-display text-2xl sm:text-3xl md:text-4xl text-[#390B19]">
-          Meaning Woven Into the PPLA Emblem
-        </h2>
-        <p className="text-sm text-[#242020]/80 leading-relaxed">
-          Every element inside the official seal of the Pedro Perlas Languisan Association carries living cultural significance. Select a symbol to examine its heritage meaning.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        {ANCESTRAL_SYMBOLS.map((sym, idx) => {
-          const isSelected = sym.id === selectedId;
-          return (
-            <motion.button
-              key={sym.id}
-              type="button"
-              onClick={() => setSelectedId(sym.id)}
-              initial={prefersReduced ? false : { opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.5, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
-              className={`text-left p-6 border transition-all duration-200 flex flex-col justify-between gap-4 ${
-                isSelected
-                  ? 'bg-[#390B19] text-[#F2E8D5] border-[#C6A15B] -translate-y-0.5'
-                  : 'bg-white text-[#242020] border-[#C6A15B]/35 hover:border-[#5A1026]/55 hover:-translate-y-0.5'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div
-                  className={`p-2.5 border ${
-                    isSelected
-                      ? 'bg-[#5A1026] border-[#C6A15B]/50'
-                      : 'bg-[#390B19] border-[#C6A15B]/40'
-                  }`}
-                >
-                  {sym.svg}
-                </div>
-                <span
-                  className={`font-display text-xs tabular-nums ${
-                    isSelected ? 'text-[#DFC389]' : 'text-[#79533C]'
-                  }`}
-                >
-                  0{idx + 1}
-                </span>
-              </div>
-
-              <div className="space-y-1.5">
-                <h3
-                  className={`font-heading text-lg ${
-                    isSelected ? 'text-[#DFC389]' : 'text-[#390B19]'
-                  }`}
-                >
-                  {sym.name}
-                </h3>
-                <p
-                  className={`text-xs leading-relaxed ${
-                    isSelected ? 'text-[#F2E8D5]/85' : 'text-[#242020]/80'
-                  }`}
-                >
-                  {sym.meaning}
-                </p>
-              </div>
-            </motion.button>
-          );
-        })}
-      </div>
-
-      {/* Contextual Curatorial Reflection Panel */}
-      <div className="p-6 sm:p-8 bg-[#F2E8D5] border border-[#C6A15B]/50 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-2 max-w-3xl">
-          <p className="text-xs tracking-[0.18em] text-[#79533C] font-medium">
-            SELECTED SYMBOL · {activeSymbol.name.toUpperCase()}
-          </p>
-          <p className="font-heading text-lg text-[#390B19]">{activeSymbol.meaning}</p>
-          <p className="text-sm text-[#242020]/85 leading-relaxed">{activeSymbol.detail}</p>
-        </div>
-        <div className="shrink-0 self-start md:self-center p-4 bg-[#390B19] border border-[#C6A15B]/50">
-          {activeSymbol.svg}
-        </div>
-      </div>
-    </section>
-  );
+export {
+  AncestralSymbolsExhibition as AncestralSymbols,
+  AncestralHuntingShowcase,
 };
 
 /* ============================================================================

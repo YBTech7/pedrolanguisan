@@ -1480,4 +1480,58 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
     assert.equal(dbHealth.data.sqliteIntegrity, 'ok');
     assert.equal(dbHealth.data.appliedMigrations.length, 3);
   });
+
+  it('19. Ancestral Heritage Symbols Registry: 11 Mount Simminublan symbols, zero laurel references, and valid illustration assets', async () => {
+    const {
+      DEFAULT_HERITAGE_SYMBOL_ID,
+      HERITAGE_SYMBOLS,
+      HERITAGE_SYMBOLS_INTRO,
+    } = await import('../src/data/heritageSymbols.ts');
+
+    const expectedIds = [
+      'mount-simminublan',
+      'sun',
+      'stars',
+      'hunting-spear',
+      'hunting-net',
+      'native-hunting-dog',
+      'traditional-gong',
+      'traditional-drum',
+      'traditional-weaving',
+      'ancestral-home',
+      'forest-mountain-vegetation',
+    ];
+
+    assert.equal(HERITAGE_SYMBOLS.length, 11);
+    assert.equal(DEFAULT_HERITAGE_SYMBOL_ID, 'mount-simminublan');
+    assert.deepEqual(
+      HERITAGE_SYMBOLS.map((s) => s.id),
+      expectedIds
+    );
+    assert.equal(HERITAGE_SYMBOLS[0].title, 'Mount Simminublan');
+    assert.match(HERITAGE_SYMBOLS[1].shortDescription, /Daytime hunting/i);
+    assert.match(HERITAGE_SYMBOLS[2].shortDescription, /Nighttime hunting/i);
+    assert.match(HERITAGE_SYMBOLS[6].title, /Beater/i);
+    assert.match(HERITAGE_SYMBOLS[8].title, /Tribal Cloth/i);
+    assert.equal(HERITAGE_SYMBOLS[10].title, 'Forest and Mountain Vegetation');
+
+    // Ensure zero laurel designation anywhere in intro or symbol registry
+    const serialized = JSON.stringify({ HERITAGE_SYMBOLS_INTRO, HERITAGE_SYMBOLS });
+    assert.equal(/laurel/i.test(serialized), false, 'Obsolete laurel reference found in heritage symbol registry');
+
+    // Verify all 11 illustration files exist on disk (in public/ or src/assets/)
+    for (const sym of HERITAGE_SYMBOLS) {
+      assert.ok(sym.number && sym.title && sym.shortDescription && sym.detailedDescription.length > 0);
+      assert.ok(sym.culturalSignificance && sym.emblemRelationship && sym.accessibilityLabel);
+      const rel = sym.illustrationPath.replace(/^\/+/, '');
+      const candidates = [
+        path.resolve(process.cwd(), rel),
+        path.resolve(process.cwd(), 'public', rel),
+      ];
+      assert.ok(
+        candidates.some((p) => fs.existsSync(p)),
+        `Missing illustration asset on disk for ${sym.id}: ${sym.illustrationPath}`
+      );
+    }
+  });
 });

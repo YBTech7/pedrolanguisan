@@ -203,6 +203,147 @@
   --ppla-ivory-surface: #FBF8F1;
   --ppla-text-primary: #2B0A0A;
   --ppla-text-muted: #5C3A2E;
+
+  /* Ancestral Heritage Symbols Exhibition Tokens */
+  --ppla-heritage-burgundy: #5C1025;
+  --ppla-deep-burgundy: #350D19;
+  --ppla-antique-gold: #C9A45C;
+  --ppla-metallic-gold: #D4AF37;
+  --ppla-earth-brown: #795438;
+  --ppla-forest-green: #354A32;
+  --ppla-heritage-ivory: #F8F5EC;
+  --ppla-warm-parchment: #F0E6D3;
+  --ppla-dark-text: #30221D;
+}
+
+/* ============================================================================
+   SUBTLE HERITAGE SYMBOL MOTION KEYFRAMES (GPU transform & opacity only)
+   ============================================================================ */
+@keyframes ppla-sun-radiate {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.28;
+  }
+  50% {
+    transform: scale(1.06) rotate(4deg);
+    opacity: 0.52;
+  }
+}
+
+@keyframes ppla-star-twinkle {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes ppla-spear-highlight {
+  0%, 100% {
+    transform: translate3d(-120%, 0, 0) rotate(22deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.32;
+  }
+  60% {
+    transform: translate3d(130%, 0, 0) rotate(22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes ppla-net-sway {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-0.6deg);
+  }
+  50% {
+    transform: translate3d(0, 2px, 0) rotate(0.6deg);
+  }
+}
+
+@keyframes ppla-dog-breath {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.018);
+  }
+}
+
+@keyframes ppla-gong-vibrate {
+  0%, 100% {
+    transform: scale(0.88);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes ppla-cloth-wave {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.02);
+  }
+  50% {
+    transform: translate3d(-1.5%, 0.8%, 0) scale(1.04);
+  }
+}
+
+@keyframes ppla-leaf-breeze {
+  0%, 100% {
+    transform: rotate(-1.2deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(1.2deg) translate3d(1.5px, -1px, 0);
+  }
+}
+
+.animate-ppla-sun-radiate {
+  animation: ppla-sun-radiate 9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ppla-star-twinkle {
+  animation: ppla-star-twinkle 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ppla-spear-highlight {
+  animation: ppla-spear-highlight 8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ppla-net-sway {
+  animation: ppla-net-sway 7s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-ppla-dog-breath {
+  animation: ppla-dog-breath 5.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-ppla-gong-vibrate {
+  animation: ppla-gong-vibrate 4.2s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ppla-cloth-wave {
+  animation: ppla-cloth-wave 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-ppla-leaf-breeze {
+  transform-origin: bottom center;
+  animation: ppla-leaf-breeze 7.5s ease-in-out infinite;
+  will-change: transform;
 }
 
 .ppla-official-logo {

@@ -1,7 +1,7 @@
 import React from 'react';
 
 const basePath = (relativePath: string) =>
-  `${import.meta.env.BASE_URL}${relativePath.replace(/^\/+/, '')}`;
+  `${import.meta.env?.BASE_URL ?? '/'}${relativePath.replace(/^\/+/, '')}`;
 
 export const BRAND_ASSETS = {
   logo: basePath('assets/branding/ppla-official-logo.webp'),

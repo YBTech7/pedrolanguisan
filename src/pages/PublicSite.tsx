@@ -357,7 +357,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     Rooted in the Mountains, Woven in Shared Memory
                   </h2>
                   <p className="text-sm md:text-base text-[#242020]/85 leading-relaxed">
-                    The Pedro Perlas Languisan Association unites descendants across generations through verifiable genealogical preservation, respectful cultural documentation, and accountable institutional stewardship. Every motif in our official seal—the mountain sunrise, ancestral homes, woven border, laurel branches, and traditional gong and drum—embodies enduring continuity between ancestors and future generations.
+                    The Pedro Perlas Languisan Association unites descendants across generations through verifiable genealogical preservation, respectful cultural documentation, and accountable institutional stewardship. Every motif in our official emblem—Mount Simminublan, the sun and stars, traditional hunting spear and wide hunting net, faithful native hunting dog, surrounding forest and mountain vegetation, traditional gong and wooden beater, drum, woven tribal cloth, and ancestral homes—embodies enduring continuity between ancestors and future generations.
                   </p>
                   <div className="flex flex-wrap gap-6 pt-2 text-sm font-semibold text-[#5A1026]">
                     <button type="button" onClick={() => navTo('pedro-perlas-languisan')} className="hover:underline inline-flex items-center gap-1.5">

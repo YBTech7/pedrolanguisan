@@ -5,7 +5,7 @@
 
 import { BRAND_ASSETS } from '../components/PPLALogo.tsx';
 
-const asset = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
+const asset = (path: string) => `${import.meta.env?.BASE_URL ?? '/'}${path.replace(/^\/+/, '')}`;
 
 export { BRAND_ASSETS };
 
@@ -42,6 +42,16 @@ export const PPLA_ASSETS = {
   // Collection F: Family, Education & Generational Heritage
   youthEldersEducation: asset('/src/assets/images/youth_elders_education_1798813973561.jpg'),
   intergenerationalVista: asset('/src/assets/images/intergenerational_legacy_vista_1798813213646.jpg'),
+
+  // Collection G: Revised Ancestral Symbols & Mount Simminublan Hunting Heritage
+  symbolSun: asset('/assets/heritage/symbol-sun.svg'),
+  symbolStars: asset('/assets/heritage/symbol-stars.svg'),
+  symbolHuntingSpear: asset('/src/assets/images/symbol_hunting_spear_1798855054803.jpg'),
+  symbolHuntingNet: asset('/src/assets/images/symbol_hunting_net_1798855057035.jpg'),
+  symbolNativeHuntingDog: asset('/src/assets/images/symbol_native_hunting_dog_1798855057321.jpg'),
+  symbolForestVegetation: asset('/src/assets/images/symbol_forest_vegetation_1798855056737.jpg'),
+  huntingTraditionsDay: asset('/src/assets/images/hunting_traditions_day_1798855052706.jpg'),
+  huntingTraditionsNight: asset('/src/assets/images/hunting_traditions_night_1798855053693.jpg'),
 } as const;
 
 export const PPLA_MOTTO = {
@@ -199,5 +209,61 @@ export const PPLA_ASSET_MANIFEST: AssetManifestEntry[] = [
     title: 'Elders, Parents & Youth Facing the Mountain Sunrise',
     usage: ['GenerationalLegacySection', 'Vision & Mission Closing', 'Cultural Heritage Gallery'],
     attributionNote: 'Illustrative AI-generated artwork symbolizing continuity from ancestors to future generations.',
+  },
+  {
+    key: 'symbolSun',
+    collection: 'Ancestral Mountains',
+    title: 'Traditional Golden Sun Over Mount Simminublan',
+    usage: ['AncestralSymbolsExhibition (02 — The Sun)'],
+    attributionNote: 'Original heritage vector illustration modeled on the official PPLA emblem symbolizing daytime hunting activities.',
+  },
+  {
+    key: 'symbolStars',
+    collection: 'Ancestral Mountains',
+    title: 'Three Antique Golden Stars Above Mount Simminublan',
+    usage: ['AncestralSymbolsExhibition (03 — The Stars)'],
+    attributionNote: 'Original heritage vector illustration modeled on the official PPLA emblem symbolizing nighttime hunting activities.',
+  },
+  {
+    key: 'symbolHuntingSpear',
+    collection: 'Community & Governance',
+    title: 'Traditional Wooden Hunting Spear & Forged Spearhead',
+    usage: ['AncestralSymbolsExhibition (04 — Traditional Hunting Spear)'],
+    attributionNote: 'Illustrative cultural artwork honoring traditional wild boar hunting practices of Mount Simminublan.',
+  },
+  {
+    key: 'symbolHuntingNet',
+    collection: 'Community & Governance',
+    title: 'Wide Woven Natural-Fiber Mountain Hunting Net',
+    usage: ['AncestralSymbolsExhibition (05 — Traditional Hunting Net)'],
+    attributionNote: 'Illustrative cultural artwork depicting collective mountain wild-boar hunting nets woven from natural fiber.',
+  },
+  {
+    key: 'symbolNativeHuntingDog',
+    collection: 'Family & Generational Heritage',
+    title: 'Faithful Native Philippine Hunting Dog',
+    usage: ['AncestralSymbolsExhibition (06 — Native Hunting Dog)'],
+    attributionNote: 'Illustrative cultural portrait honoring the loyal native hunting dog companion of Mount Simminublan.',
+  },
+  {
+    key: 'symbolForestVegetation',
+    collection: 'Ancestral Mountains',
+    title: 'Mount Simminublan Forest & Mountain Vegetation',
+    usage: ['AncestralSymbolsExhibition (11 — Forest and Mountain Vegetation)'],
+    attributionNote: 'Illustrative botanical artwork representing native forest leaves and mountain vegetation surrounding the official PPLA emblem.',
+  },
+  {
+    key: 'huntingTraditionsDay',
+    collection: 'Community & Governance',
+    title: 'Ancestral Hunting Traditions of Mount Simminublan (Daytime)',
+    usage: ['AncestralHuntingShowcase (Daytime Presentation)'],
+    attributionNote: 'Respectful illustrative educational painting depicting traditional daytime hunting expeditions on Mount Simminublan.',
+  },
+  {
+    key: 'huntingTraditionsNight',
+    collection: 'Community & Governance',
+    title: 'Ancestral Hunting Traditions of Mount Simminublan (Nighttime)',
+    usage: ['AncestralHuntingShowcase (Nighttime Presentation)'],
+    attributionNote: 'Respectful illustrative educational painting depicting traditional nighttime hunting expeditions beneath the stars of Mount Simminublan.',
   },
 ];
