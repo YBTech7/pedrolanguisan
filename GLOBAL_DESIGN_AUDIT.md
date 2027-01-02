@@ -9,7 +9,7 @@
 | Brand Element | Standard | Verification |
 |---|---|---|
 | Official Name | Pedro Perlas Languisan Association (PPLA) | Preserved consistently across header, footer, heroes, and portals |
-| Official Emblem | `public/assets/branding/ppla-official-logo.webp` & `.png` (`BRAND_ASSETS`) | Preserved completely unaltered, circular, transparent background, never stretched or recolored |
+| Official Emblem | `public/assets/branding/ppla-official-emblem.webp` & `.png` (`src/config/branding.ts`) | Preserved completely unaltered, circular, transparent background, never stretched or recolored |
 | Official Motto | *"Honoring Our Ancestors. Preserving Our Heritage. Empowering Future Generations."* | Featured across heroes, Vision & Mission centerpiece, footer, and portal shell |
 | Imperial Maroon | `#5A1026` | Applied to primary header, buttons, and top structural borders |
 | Deep Burgundy | `#390B19` (zero `#300B19` typos) | Verified across all dark surfaces, banners, sidebars, and footer |

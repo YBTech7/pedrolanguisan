@@ -10,7 +10,7 @@ import {
   type HeritageSymbolId,
 } from '../../data/heritageSymbols.ts';
 import { PPLA_ASSETS } from '../../lib/assets.ts';
-import { PPLALogo } from '../PPLALogo.tsx';
+import { PPLALogo } from '../branding/PPLALogo.tsx';
 import { GoldOrnamentalDivider, TribalWeaveBorder } from './HeritageDesignSystem.tsx';
 
 /* ============================================================================
@@ -566,7 +566,7 @@ export const AncestralSymbolsExhibition: React.FC<{
             <PPLALogo
               surface="light"
               variant="hero"
-              className="w-48 h-48 sm:w-56 sm:h-56"
+              className="w-56 h-56 sm:w-64 sm:h-64 lg:w-80 lg:h-80"
             />
             <p className="mt-4 text-xs font-display tracking-[0.18em] text-[#5C1025] text-center lg:text-right">
               OFFICIAL PPLA EMBLEM · 11 ANCESTRAL SYMBOLS

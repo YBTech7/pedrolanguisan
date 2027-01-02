@@ -36,6 +36,16 @@ jobs:
         run: bun audit --audit-level=high
       - name: Build production site
         run: npm run build
+      - name: Verify official branding assets in build output
+        run: |
+          test -f dist/assets/branding/ppla-official-emblem.webp
+          test -f dist/assets/branding/ppla-official-emblem.png
+          test -f dist/assets/branding/favicon.ico
+          test -f dist/assets/branding/apple-touch-icon.png
+          test -f dist/assets/branding/ppla-icon-192.png
+          test -f dist/assets/branding/ppla-icon-512.png
+          test -f dist/assets/branding/ppla-social-preview.png
+          test -f dist/site.webmanifest
       - name: Add Pages metadata
         uses: actions/configure-pages@v5
       - name: Upload production artifact

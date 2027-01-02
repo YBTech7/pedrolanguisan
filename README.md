@@ -17,9 +17,11 @@ This repository contains the official full-stack institutional web platform for 
 
 ## Official Visual Identity
 
-- **Emblem**: `public/assets/branding/ppla-official-logo.webp` (PNG fallback: `public/assets/branding/ppla-official-logo.png`, preserved unaltered via centralized `src/components/PPLALogo.tsx`)
-- **Color Palette**: Imperial Maroon `#5A1026`, Deep Burgundy `#390B19`, Royal Wine `#76243B`, Antique Gold `#C6A15B`, Heritage Ivory `#F2E8D5`, Earth Bronze `#79533C`, Charcoal `#242020`, Muted Rose `#A66B76`
+- **Emblem**: `public/assets/branding/ppla-official-emblem.webp` (PNG fallback: `public/assets/branding/ppla-official-emblem.png`, managed via `src/config/branding.ts` and `src/components/branding/PPLALogo.tsx`)
+- **Governance Guide**: See [`BRANDING.md`](./BRANDING.md) for full visual identity standards, cultural symbol interpretations, and responsive guidelines.
+- **Color Palette**: Heritage Burgundy `#5C1025` / `#5A1026`, Deep Burgundy `#350D19` / `#390B19`, Metallic Gold `#D4AF37`, Antique Gold `#C9A45C` / `#C6A15B`, Earth Brown `#795438`, Forest Green `#354A32`, Heritage Ivory `#F8F5EC`, Warm Parchment `#F0E6D3`
 - **Typography**: `Cinzel` (titles/identity), `Libre Baskerville` (editorial headings), `Montserrat` (UI/body), `Cormorant Garamond` (certificates & formal charters)
+- **Permanent Development Rule**: All existing and future pages, components, modules, portals, documents, communications and application interfaces of the Pedro Perlas Languisan Association must use the official PPLA Heritage Emblem through the centralized branding configuration. No alternative, outdated, recreated or AI-generated version of the official emblem may be introduced without explicit authorization.
 
 ---
 

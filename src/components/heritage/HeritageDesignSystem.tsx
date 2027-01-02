@@ -4,7 +4,8 @@ import { ArrowRight, Menu, X } from 'lucide-react';
 import { PPLA_ASSETS, PPLA_MOTTO } from '../../lib/assets.ts';
 import type { AuthUser, InstitutionalSettings } from '../../shared/types.ts';
 import { PplaEmblem, TribalDivider } from '../BrandElements.tsx';
-import { BRAND_ASSETS, PPLALogo } from '../PPLALogo.tsx';
+import { BRAND_ASSETS, PPLA_BRANDING } from '../../config/branding.ts';
+import { PPLALogo } from '../branding/PPLALogo.tsx';
 import {
   AnimatedMountainBackground,
   CulturalCelebrationShowcase,
@@ -17,6 +18,7 @@ import {
 // Re-export core motion & brand primitives under unified PPLA Ancestral Heritage Design System names
 export {
   BRAND_ASSETS,
+  PPLA_BRANDING,
   PPLALogo,
   AnimatedMountainBackground,
   TribalPatternOverlay as TribalPatternBackground,

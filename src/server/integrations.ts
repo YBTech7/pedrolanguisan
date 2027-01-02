@@ -94,14 +94,14 @@ export function buildInstitutionalEmailHtml(params: {
       'Pedro Perlas Languisan Association (PPLA) — Honoring Our Ancestors. Preserving Our Heritage. Empowering Future Generations.'
   );
   const baseUrl = (process.env.APP_URL || 'https://ybtech7.github.io/pedrolanguisan').replace(/\/+$/, '');
-  const logoUrl = `${baseUrl}/assets/branding/ppla-official-logo.png`;
+  const logoUrl = `${baseUrl}/assets/branding/ppla-official-emblem.png`;
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#FAF6EE;color:#242020;font-family:Georgia,serif;">
     <div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #C6A15B;">
-      <div style="background:#390B19;color:#F2E8D5;padding:20px 24px;border-bottom:3px solid #D4AF37;">
+      <div style="background:#350D19;color:#F8F5EC;padding:20px 24px;border-bottom:3px solid #D4AF37;">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
           <tr>
             <td style="width:72px;vertical-align:middle;padding-right:16px;">
-              <img src="${esc(logoUrl)}" alt="Pedro Perlas Languisan Association Official Logo" width="64" height="64" style="display:block;width:64px;height:64px;object-fit:contain;" />
+              <img src="${esc(logoUrl)}" alt="Official Pedro Perlas Languisan Association Heritage Emblem" width="64" height="64" style="display:block;width:64px;height:64px;object-fit:contain;" />
             </td>
             <td style="vertical-align:middle;">
               <div style="font-size:11px;letter-spacing:2px;color:#F3D373;text-transform:uppercase;">Pedro Perlas Languisan Association (PPLA)</div>

@@ -56,6 +56,19 @@ jobs:
       - name: Build production frontend bundle
         run: npm run build
 
+      - name: Verify authoritative branding assets in production bundle
+        run: |
+          test -f dist/assets/branding/ppla-official-emblem.webp
+          test -f dist/assets/branding/ppla-official-emblem.png
+          test -f dist/assets/branding/favicon.ico
+          test -f dist/assets/branding/favicon-16x16.png
+          test -f dist/assets/branding/favicon-32x32.png
+          test -f dist/assets/branding/apple-touch-icon.png
+          test -f dist/assets/branding/ppla-icon-192.png
+          test -f dist/assets/branding/ppla-icon-512.png
+          test -f dist/assets/branding/ppla-social-preview.png
+          test -f dist/site.webmanifest
+
       - name: Upload built frontend artifact
         uses: actions/upload-artifact@v4
         with:

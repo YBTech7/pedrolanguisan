@@ -1534,4 +1534,98 @@ describe('PPLA Institutional Platform — Comprehensive Automated Verification S
       );
     }
   });
+
+  it('20. Permanent Branding Regression Protection: official emblem, centralized config, favicons, manifest, and zero retired logos', async () => {
+    const { PPLA_BRANDING } = await import('../src/config/branding.ts');
+
+    assert.equal(PPLA_BRANDING.organizationName, 'Pedro Perlas Languisan Association');
+    assert.equal(PPLA_BRANDING.abbreviation, 'PPLA');
+    assert.equal(PPLA_BRANDING.officialBranding, true);
+    assert.equal(
+      PPLA_BRANDING.mottoFull,
+      'Honoring Our Ancestors. Preserving Our Heritage. Empowering Future Generations.'
+    );
+    assert.match(PPLA_BRANDING.officialLogo, /assets\/branding\/ppla-official-emblem\.webp$/);
+    assert.match(PPLA_BRANDING.officialLogoPng, /assets\/branding\/ppla-official-emblem\.png$/);
+
+    // Verify centralized logo component exists and uses PPLA_BRANDING
+    const logoComponentPath = path.resolve(process.cwd(), 'src/components/branding/PPLALogo.tsx');
+    assert.ok(fs.existsSync(logoComponentPath), 'Missing centralized src/components/branding/PPLALogo.tsx');
+    const logoComponentSource = fs.readFileSync(logoComponentPath, 'utf8');
+    assert.match(logoComponentSource, /config\/branding/);
+    assert.match(logoComponentSource, /PPLA_BRANDING\.officialLogo/);
+
+    // Verify BRANDING.md governance specification exists
+    const brandingDoc = fs.readFileSync(path.resolve(process.cwd(), 'BRANDING.md'), 'utf8');
+    assert.match(brandingDoc, /official PPLA Heritage Emblem through the centralized branding configuration/i);
+
+    // Verify all required branding & derivative assets exist on disk
+    const requiredAssets = [
+      'public/assets/branding/ppla-official-emblem.webp',
+      'public/assets/branding/ppla-official-emblem.png',
+      'public/assets/branding/favicon.ico',
+      'public/assets/branding/favicon-16x16.png',
+      'public/assets/branding/favicon-32x32.png',
+      'public/assets/branding/favicon-48x48.png',
+      'public/assets/branding/favicon-96x96.png',
+      'public/assets/branding/favicon-128x128.png',
+      'public/assets/branding/apple-touch-icon.png',
+      'public/assets/branding/ppla-icon-192.png',
+      'public/assets/branding/ppla-icon-256.png',
+      'public/assets/branding/ppla-icon-512.png',
+      'public/assets/branding/ppla-social-preview.png',
+      'public/site.webmanifest',
+    ];
+    for (const relPath of requiredAssets) {
+      assert.ok(fs.existsSync(path.resolve(process.cwd(), relPath)), `Missing required branding asset: ${relPath}`);
+    }
+
+    // Verify manifest JSON icons all resolve on disk
+    const manifest = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'public/site.webmanifest'), 'utf8')
+    ) as { icons: Array<{ src: string }> };
+    assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 2);
+    for (const icon of manifest.icons) {
+      const iconDiskPath = path.resolve(process.cwd(), 'public', icon.src.replace(/^\/+/, ''));
+      assert.ok(fs.existsSync(iconDiskPath), `Manifest icon missing on disk: ${icon.src}`);
+    }
+
+    // Scan active application files for retired logos or obsolete laurel terminology
+    const retiredPatterns = [
+      /Emblazoned_Heritage_Association_Emblem1/i,
+      /Filipino_Heritage_Emblem_with_Hunting_Dog/i,
+      /ppla-official-logo\.(png|webp)/i,
+      /ppla-social-card\.png/i,
+      /favicon-192x192\.png/i,
+      /ppla-icon-512x512\.png/i,
+      /\blaurel\b/i,
+    ];
+
+    const collectSourceFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectSourceFiles(full));
+        else if (/\.(ts|tsx|css|html|json|webmanifest)$/.test(entry.name)) out.push(full);
+      }
+      return out;
+    };
+
+    const filesToAudit = [
+      ...collectSourceFiles(path.resolve(process.cwd(), 'src')),
+      path.resolve(process.cwd(), 'index.html'),
+      path.resolve(process.cwd(), 'public/site.webmanifest'),
+    ];
+
+    for (const filePath of filesToAudit) {
+      const content = fs.readFileSync(filePath, 'utf8');
+      for (const rx of retiredPatterns) {
+        assert.equal(
+          rx.test(content),
+          false,
+          `Forbidden legacy branding or laurel reference (${rx}) found in ${path.relative(process.cwd(), filePath)}`
+        );
+      }
+    }
+  });
 });

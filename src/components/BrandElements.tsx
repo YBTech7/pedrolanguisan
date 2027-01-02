@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { PPLALogo } from './PPLALogo.tsx';
+import { PPLALogo } from './branding/PPLALogo.tsx';
 
 interface EmblemProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'hero';
@@ -14,8 +14,8 @@ const SIZE_MAP: Record<NonNullable<EmblemProps['size']>, string> = {
   sm: 'w-12 h-12 sm:w-14 sm:h-14',
   md: 'w-16 h-16 sm:w-20 sm:h-20',
   lg: 'w-32 h-32 sm:w-40 sm:h-40 md:w-44 md:h-44',
-  xl: 'w-44 h-44 sm:w-52 sm:h-52 md:w-60 md:h-60',
-  hero: 'w-52 h-52 sm:w-60 sm:h-60 md:w-72 md:h-72',
+  xl: 'w-48 h-48 sm:w-56 sm:h-56 md:w-64 md:h-64',
+  hero: 'w-60 h-60 sm:w-72 sm:h-72 lg:w-[320px] lg:h-[320px]',
 };
 
 export const PplaEmblem: React.FC<EmblemProps> = ({
