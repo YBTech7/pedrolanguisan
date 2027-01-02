@@ -1,0 +1,24 @@
+{
+  "name": "Pedro Perlas Languisan Association (PPLA)",
+  "short_name": "PPLA",
+  "description": "Official digital institution of the Pedro Perlas Languisan Association (PPLA) — Honoring Our Ancestors. Preserving Our Heritage. Empowering Future Generations.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF6EE",
+  "theme_color": "#390B19",
+  "icons": [
+    {
+      "src": "assets/branding/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/branding/ppla-icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

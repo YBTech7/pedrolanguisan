@@ -17,7 +17,7 @@ This repository contains the official full-stack institutional web platform for 
 
 ## Official Visual Identity
 
-- **Emblem**: `/assets/aistudio/Emblazoned_Heritage_Association_Emblem1_86252d28.png` (preserved unaltered)
+- **Emblem**: `public/assets/branding/ppla-official-logo.webp` (PNG fallback: `public/assets/branding/ppla-official-logo.png`, preserved unaltered via centralized `src/components/PPLALogo.tsx`)
 - **Color Palette**: Imperial Maroon `#5A1026`, Deep Burgundy `#390B19`, Royal Wine `#76243B`, Antique Gold `#C6A15B`, Heritage Ivory `#F2E8D5`, Earth Bronze `#79533C`, Charcoal `#242020`, Muted Rose `#A66B76`
 - **Typography**: `Cinzel` (titles/identity), `Libre Baskerville` (editorial headings), `Montserrat` (UI/body), `Cormorant Garamond` (certificates & formal charters)
 

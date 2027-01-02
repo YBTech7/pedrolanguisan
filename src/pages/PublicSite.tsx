@@ -307,8 +307,8 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                     </div>
                   </div>
                   <div className="lg:col-span-4 flex flex-col items-center lg:items-end">
-                    <div className="p-3 rounded-full border border-[#C6A15B]/45 bg-[#390B19]/60">
-                      <PplaEmblem size="xl" surface="dark" />
+                    <div className="relative flex items-center justify-center">
+                      <PplaEmblem size="hero" surface="dark" priority variant="hero" />
                     </div>
                     <p className="mt-4 text-xs font-display tracking-[0.2em] text-[#DFC389] text-center lg:text-right">
                       OFFICIAL INSTITUTIONAL SEAL
@@ -582,9 +582,7 @@ export const PublicSite: React.FC<PublicSiteProps> = ({
                 <div className="lg:col-span-5 relative p-8 bg-[#390B19] text-[#F2E8D5] border border-[#C6A15B]/55 text-center space-y-5 overflow-hidden">
                   <TribalPatternBackground variant="gold" position="background" />
                   <div className="relative flex flex-col items-center space-y-4">
-                    <div className="p-2.5 rounded-full border border-[#C6A15B]/45 bg-[#390B19]/75">
-                      <PplaEmblem size="xl" surface="dark" />
-                    </div>
+                    <PplaEmblem size="xl" surface="dark" variant="hero" />
                     <h2 className="font-display text-xl text-[#DFC389]">Hon. Pedro Perlas Languisan</h2>
                     <p className="text-xs tracking-[0.18em] text-[#C6A15B]">
                       MUNICIPAL PRESIDENT OF NUEVA ERA, ILOCOS NORTE · 1922–1925

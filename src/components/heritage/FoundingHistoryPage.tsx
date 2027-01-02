@@ -538,8 +538,8 @@ export const FoundingHistoryPage: React.FC<FoundingHistoryPageProps> = ({
               transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
               className="lg:col-span-4 flex flex-col items-center lg:items-end space-y-4"
             >
-              <div className="p-3 rounded-full border border-[#C6A15B]/50 bg-[#390B19]/70">
-                <PplaEmblem size="xl" surface="dark" />
+              <div className="flex items-center justify-center">
+                <PplaEmblem size="hero" surface="dark" priority variant="hero" />
               </div>
               <div className="text-center lg:text-right text-xs text-[#F2E8D5]/80 space-y-1 max-w-xs">
                 <span className="text-[#DFC389] font-medium block">
@@ -648,9 +648,7 @@ export const FoundingHistoryPage: React.FC<FoundingHistoryPageProps> = ({
         <div className="relative max-w-6xl mx-auto px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-5 flex flex-col items-center text-center p-8 bg-[#5A1026]/55 border border-[#C6A15B]/50 space-y-5">
-              <div className="p-2.5 rounded-full border border-[#C6A15B]/45 bg-[#390B19]/80">
-                <PplaEmblem size="xl" surface="dark" />
-              </div>
+              <PplaEmblem size="xl" surface="dark" />
               <div className="space-y-1.5">
                 <p className="text-[11px] tracking-[0.2em] text-[#DFC389] font-medium">
                   CHARTER-RECORDED ANCESTRAL LEGACY

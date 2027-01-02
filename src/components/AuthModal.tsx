@@ -252,9 +252,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       <div className="w-full max-w-lg bg-[#FAF6EE] border border-[#C6A15B]/55 shadow-2xl overflow-hidden my-8">
         <div className="h-[3px] w-full ppla-weave-border opacity-85" aria-hidden="true" />
         <div className="relative bg-[#390B19] text-[#F2E8D5] px-6 py-5 flex items-center justify-between border-b border-[#C6A15B]/45 overflow-hidden">
-          <div className="flex items-center gap-3 relative">
-            <PplaEmblem size="sm" surface="dark" />
-            <div>
+          <div className="ppla-brand-container relative">
+            <PplaEmblem size="md" surface="dark" priority />
+            <div className="ppla-brand-text">
               <h2 className="font-display text-base tracking-wide text-[#F2E8D5]">
                 PPLA Institutional Portal
               </h2>

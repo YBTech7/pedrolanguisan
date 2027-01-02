@@ -3,11 +3,16 @@
 // Never alter, recolor, stretch, or replace the official circular PPLA emblem.
 // ============================================================================
 
+import { BRAND_ASSETS } from '../components/PPLALogo.tsx';
+
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`;
+
+export { BRAND_ASSETS };
 
 export const PPLA_ASSETS = {
   // Official Master Brand Assets (Preserved Unaltered)
-  emblem: asset('/assets/aistudio/Emblazoned_Heritage_Association_Emblem1_86252d28.png'),
+  emblem: BRAND_ASSETS.logo,
+  emblemPng: BRAND_ASSETS.logoPng,
   brandGuide: asset('/assets/aistudio/Branding-details_1592752a.png'),
 
   // Collection A: Ancestral Mountains (Nueva Era & Mount Simminublan-inspired)

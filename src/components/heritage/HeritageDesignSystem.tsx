@@ -4,6 +4,7 @@ import { ArrowRight, Menu, X } from 'lucide-react';
 import { PPLA_ASSETS, PPLA_MOTTO } from '../../lib/assets.ts';
 import type { AuthUser, InstitutionalSettings } from '../../shared/types.ts';
 import { PplaEmblem, TribalDivider } from '../BrandElements.tsx';
+import { BRAND_ASSETS, PPLALogo } from '../PPLALogo.tsx';
 import {
   AnimatedMountainBackground,
   CulturalCelebrationShowcase,
@@ -15,7 +16,8 @@ import {
 
 // Re-export core motion & brand primitives under unified PPLA Ancestral Heritage Design System names
 export {
-  PplaEmblem as PPLALogo,
+  BRAND_ASSETS,
+  PPLALogo,
   AnimatedMountainBackground,
   TribalPatternOverlay as TribalPatternBackground,
   GongAnimation,
@@ -196,8 +198,8 @@ export const HeritagePageBanner: React.FC<{
           </motion.div>
 
           <div className="flex items-center lg:flex-col lg:items-end gap-4 shrink-0">
-            <div className="hidden sm:block p-2 rounded-full border border-[#C6A15B]/45 bg-[#390B19]/65">
-              <PplaEmblem size="md" surface="dark" />
+            <div className="hidden sm:flex items-center justify-center">
+              <PPLALogo priority surface="dark" className="w-20 h-20 md:w-24 md:h-24" />
             </div>
             {incorporationStatus && (
               <div className="text-xs text-[#F2E8D5]/80 lg:text-right">
@@ -520,15 +522,19 @@ export function PPLAHeader<T extends string>({
     <>
       <header className="sticky top-0 z-40 bg-[#5A1026] text-[#F2E8D5] border-b border-[#C6A15B]/45">
         <div className="h-[3px] w-full ppla-weave-border opacity-75" aria-hidden="true" />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 md:h-20 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-20 md:h-[92px] flex items-center justify-between gap-4 lg:gap-8">
           {/* Zone 1: Official Unaltered Emblem + Single-line Wordmark */}
           <button
             type="button"
             onClick={() => onNavigate('home' as T)}
-            className="flex items-center gap-3 text-left shrink-0 whitespace-nowrap group"
+            className="ppla-brand-container text-left shrink-0 group min-w-0"
           >
-            <PplaEmblem size="sm" surface="dark" />
-            <span className="font-display text-sm lg:text-base tracking-wider text-[#F2E8D5] group-hover:text-[#DFC389] transition-colors">
+            <PPLALogo
+              priority
+              surface="dark"
+              className="w-12 h-12 sm:w-16 sm:h-16 md:w-[74px] md:h-[74px]"
+            />
+            <span className="ppla-brand-text font-display text-sm md:text-base tracking-wider text-[#F2E8D5] group-hover:text-[#DFC389] transition-colors whitespace-nowrap">
               <span className="hidden sm:inline">PEDRO PERLAS LANGUISAN ASSOCIATION</span>
               <span className="sm:hidden">PPLA</span>
             </span>
@@ -661,9 +667,9 @@ export function PPLAFooter<T extends string>({
 
       <div className="relative max-w-7xl mx-auto px-6 py-14 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10">
         <div className="lg:col-span-4 space-y-4">
-          <div className="flex items-center gap-3">
-            <PplaEmblem size="md" surface="dark" />
-            <div>
+          <div className="ppla-brand-container">
+            <PPLALogo surface="dark" className="w-24 h-24 sm:w-28 sm:h-28" />
+            <div className="ppla-brand-text">
               <div className="font-display text-sm tracking-wider text-[#F2E8D5]">
                 PEDRO PERLAS LANGUISAN
               </div>

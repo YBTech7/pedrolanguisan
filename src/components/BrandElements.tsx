@@ -1,34 +1,37 @@
 import React, { useState } from 'react';
-import { PPLA_ASSETS } from '../lib/assets.ts';
+import { PPLALogo } from './PPLALogo.tsx';
 
 interface EmblemProps {
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'hero';
   surface?: 'dark' | 'light';
+  priority?: boolean;
+  variant?: 'default' | 'hero';
   className?: string;
 }
 
-const SIZE_MAP = {
-  sm: 'w-10 h-10',
-  md: 'w-14 h-14',
-  lg: 'w-28 h-28 md:w-36 md:h-36',
-  xl: 'w-36 h-36 md:w-44 md:h-44',
+const SIZE_MAP: Record<NonNullable<EmblemProps['size']>, string> = {
+  xs: 'w-11 h-11 sm:w-12 sm:h-12',
+  sm: 'w-12 h-12 sm:w-14 sm:h-14',
+  md: 'w-16 h-16 sm:w-20 sm:h-20',
+  lg: 'w-32 h-32 sm:w-40 sm:h-40 md:w-44 md:h-44',
+  xl: 'w-44 h-44 sm:w-52 sm:h-52 md:w-60 md:h-60',
+  hero: 'w-52 h-52 sm:w-60 sm:h-60 md:w-72 md:h-72',
 };
 
-export const PplaEmblem: React.FC<EmblemProps> = ({ size = 'md', surface = 'dark', className = '' }) => {
-  const ring =
-    surface === 'dark'
-      ? 'ring-1 ring-[#C6A15B]/60 shadow-[0_6px_28px_rgba(0,0,0,0.45)]'
-      : 'ring-1 ring-[#C6A15B]/70 shadow-[0_4px_16px_rgba(57,11,25,0.14)]';
-
-  return (
-    <img
-      src={PPLA_ASSETS.emblem}
-      alt="Official Circular Emblem of the Pedro Perlas Languisan Association (PPLA)"
-      referrerPolicy="no-referrer"
-      className={`${SIZE_MAP[size]} aspect-square rounded-full object-contain shrink-0 bg-[#390B19] ${ring} ${className}`}
-    />
-  );
-};
+export const PplaEmblem: React.FC<EmblemProps> = ({
+  size = 'md',
+  surface = 'dark',
+  priority = false,
+  variant = 'default',
+  className = '',
+}) => (
+  <PPLALogo
+    surface={surface}
+    priority={priority}
+    variant={variant}
+    className={`${SIZE_MAP[size]} ${className}`.trim()}
+  />
+);
 
 export const TribalDivider: React.FC<{ variant?: 'light' | 'dark'; className?: string }> = ({
   variant = 'light',

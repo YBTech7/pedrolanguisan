@@ -127,8 +127,8 @@ export const HeritageHero: React.FC<{
             transition={{ duration: 0.75, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
             className="lg:col-span-4 flex flex-col items-center lg:items-end"
           >
-            <div className="relative p-4 sm:p-5 rounded-full border border-[#C6A15B]/45 bg-[#390B19]/65 backdrop-blur-xs">
-              <PplaEmblem size="xl" surface="dark" />
+            <div className="relative flex items-center justify-center">
+              <PplaEmblem size="hero" surface="dark" priority variant="hero" />
             </div>
             <p className="mt-4 font-display text-xs tracking-[0.2em] text-[#DFC389] text-center lg:text-right">
               OFFICIAL EMBLEM OF PPLA
@@ -1183,7 +1183,7 @@ export const GenerationalLegacySection: React.FC<{
         {/* Closing Motto & Membership Invitation */}
         <div className="max-w-4xl mx-auto text-center space-y-6">
           <div className="flex justify-center">
-            <PplaEmblem size="md" surface="dark" />
+            <PplaEmblem size="lg" surface="dark" />
           </div>
           <h2 className="font-display text-2xl sm:text-4xl lg:text-[2.65rem] leading-tight text-[#F2E8D5]">
             HONORING OUR ANCESTORS.

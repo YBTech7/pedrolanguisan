@@ -211,9 +211,9 @@ export default function App() {
           >
             <div className="h-[3px] w-full ppla-weave-border opacity-80 shrink-0" aria-hidden="true" />
             <div className="p-5 border-b border-[#C6A15B]/30 flex items-center justify-between gap-3 relative">
-              <div className="flex items-center gap-3 min-w-0">
-                <PplaEmblem size="sm" surface="dark" />
-                <div className="min-w-0">
+              <div className="ppla-brand-container">
+                <PplaEmblem size="sm" surface="dark" priority />
+                <div className="ppla-brand-text">
                   <div className="font-display text-xs tracking-wider text-[#F2E8D5] truncate">PPLA PORTAL</div>
                   <div className="text-[11px] text-[#DFC389] truncate">Ancestral Institution</div>
                 </div>
@@ -377,8 +377,16 @@ export default function App() {
             <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
               <Suspense
                 fallback={
-                  <div className="p-8 bg-white border border-[#C6A15B]/40 text-xs text-[#79533C]">
-                    Loading PPLA institutional workspace...
+                  <div className="p-10 bg-white border border-[#C6A15B]/40 flex flex-col items-center justify-center gap-4 text-center">
+                    <PplaEmblem size="lg" surface="light" priority variant="hero" />
+                    <div className="space-y-1">
+                      <p className="font-display text-sm tracking-wider text-[#390B19]">
+                        PEDRO PERLAS LANGUISAN ASSOCIATION
+                      </p>
+                      <p className="text-xs text-[#79533C]">
+                        Loading PPLA institutional workspace...
+                      </p>
+                    </div>
                   </div>
                 }
               >
